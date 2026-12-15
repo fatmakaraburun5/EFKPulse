@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="tr" data-theme="blush">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <meta name="theme-color" content="#fbf3f3">
+  <meta name="description" content="EFKPulse — EFKSoft tarafından geliştirilen Sistem İzleme, Analiz ve Akıllı Temizlik uygulaması.">
+  <title>EFKPulse — Sistem İzleme, Analiz, Akıllı Temizlik ve Hızlı Bakım</title>
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="tabs_center.css">
+  <link rel="stylesheet" href="benchmark.css">
+</head>
+<body>
+  <div class="ambient" aria-hidden="true">
+    <span class="orb orb-1"></span>
+    <span class="orb orb-2"></span>
+    <span class="orb orb-3"></span>
+    <span class="grid-overlay"></span>
+  </div>
+
+  <!-- Kurumsal açılış / yükleme ekranı -->
+  <div class="boot-screen" id="boot-screen" role="status" aria-live="polite">
+    <div class="boot-card">
+      <div class="boot-ring" aria-hidden="true">
+        <span class="boot-ring-orbit orbit-a"></span>
+        <span class="boot-ring-orbit orbit-b"></span>
+        <div class="boot-mark" id="boot-mark">
+          <img src="../assets/efkpulse.png" alt="EFKSoft logosu" draggable="false" onerror="this.style.display='none';this.parentElement.textContent='EFK';">
+        </div>
+      </div>
+      <span class="boot-eyebrow">EFKSoft · Sistem Zekâsı</span>
+      <h1 class="boot-title">EFK<span>Pulse</span></h1>
+      <p class="boot-tagline">Sistem İzleme, Analiz ve Akıllı Temizlik</p>
+      <div class="boot-progress" id="boot-progress">
+        <div class="boot-bar" id="boot-bar"><span></span></div>
+        <p class="boot-status" id="boot-status">EFKPulse başlatılıyor…</p>
+      </div>
+      <div class="boot-stages" id="boot-stages" aria-hidden="true">
+        <span class="boot-stage" data-stage="0">Bağlantı</span>
+        <span class="boot-stage" data-stage="1">Sistem</span>
+        <span class="boot-stage" data-stage="2">Canlı veri</span>
+      </div>
+      <div class="boot-error" id="boot-error" hidden>
+        <strong>Bağlantı kurulamadı</strong>
+        <p id="boot-error-text">EFKPulse arka ucuna ulaşılamadı.</p>
+        <button type="button" class="btn btn-primary" onclick="location.reload()">Tekrar Dene</button>
+      </div>
+    </div>
+    <div class="boot-foot">
+      <span class="boot-foot-brand">EFKPulse <i>|</i> EFKSoft</span>
+      <span>Yerel ve güvenli · Verileriniz bu bilgisayarda kalır</span>
+    </div>
+  </div>
+
+  <div class="app-shell" id="app" aria-hidden="true">
+    <!-- Kenar çubuğu -->
+    <aside class="sidebar">
+      <button class="brand" id="brand-home" type="button" title="Genel Bakış">
+        <span class="brand-logo"><img id="brand-logo" alt="EFKSoft logo" draggable="false"></span>
+        <span class="brand-text">
+          <span class="brand-name">EFK<span>Pulse</span></span>
+          <span class="brand-tag">EFKSoft · Sistem Zekâsı</span>
+        </span>
+      </button>
+
+      <div class="nav-section-label">Çalışma Alanı</div>
+      <nav class="nav" aria-label="Ana gezinme">
+        <button class="nav-item active" type="button" data-page="overview">
+          <span class="nav-icon" data-icon="overview"></span><span class="nav-label">Genel Bakış</span>
+        </button>
+        <button class="nav-item" type="button" data-page="performance">
+          <span class="nav-icon" data-icon="activity"></span><span class="nav-label">Performans</span>
+        </button>
+        <button class="nav-item" type="button" data-page="processes">
+          <span class="nav-icon" data-icon="processes"></span><span class="nav-label">Süreçler</span>
+          <span class="nav-badge" id="nav-badge-processes"></span>
+        </button>
+        <button class="nav-item" type="button" data-page="tabs">
+          <span class="nav-icon" data-icon="tabs"></span><span class="nav-label">Tarayıcı &amp; Sekme</span>
+          <span class="nav-badge" id="nav-badge-tabs" hidden></span>
+        </button>
+        <button class="nav-item" type="button" data-page="benchmark">
+          <span class="nav-icon" data-icon="benchmark"></span><span class="nav-label">Total Benchmark</span>
+        </button>
+        <button class="nav-item" type="button" data-page="cleaner">
+          <span class="nav-icon" data-icon="sparkles"></span><span class="nav-label">Akıllı Temizlik</span>
+          <span class="nav-badge accent" id="nav-badge-cleaner" hidden></span>
+        </button>
+        <button class="nav-item" type="button" data-page="startup">
+          <span class="nav-icon" data-icon="rocket"></span><span class="nav-label">Başlangıç</span>
+          <span class="nav-badge" id="nav-badge-startup" hidden></span>
+        </button>
+        <button class="nav-item" type="button" data-page="hardware">
+          <span class="nav-icon" data-icon="hardware"></span><span class="nav-label">Donanım</span>
+        </button>
+      </nav>
+
+      <div class="nav-section-label nav-section-second">Sistem</div>
+      <nav class="nav" aria-label="Sistem">
+        <button class="nav-item" type="button" data-page="settings">
+          <span class="nav-icon" data-icon="settings"></span><span class="nav-label">Ayarlar &amp; Hakkında</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-spacer"></div>
+
+      <div class="side-live" id="side-live">
+        <div class="side-live-head">
+          <span class="live-dot"></span>
+          <span>Sistem Canlı</span>
+          <b id="side-health">—</b>
+        </div>
+        <div class="side-live-bar"><span id="side-health-bar"></span></div>
+        <div class="side-live-meta"><span>Sağlık puanı</span><span id="side-uptime">—</span></div>
+      </div>
+
+      <div class="sidebar-footer">
+        <div class="admin-chip" id="admin-chip">
+          <span class="status-dot"></span><span id="admin-chip-text">Standart mod</span>
+        </div>
+        <div class="sidebar-version">EFKPulse <span>v1.0.0</span></div>
+      </div>
+    </aside>
+
+    <!-- Ana içerik -->
+    <div class="main">
+      <header class="topbar">
+        <div class="page-heading">
+          <h1 id="page-title">Genel Bakış</h1>
+          <p id="page-subtitle">Sisteminin nabzını tek bakışta izle.</p>
+        </div>
+        <div class="topbar-actions">
+          <button class="icon-btn overlay-toggle" id="overlay-toggle-btn" type="button" title="Arka plan / oyun modu overlay widget'ı (Always on Top)" aria-label="Overlay widget'ını aç veya kapat" aria-pressed="false">
+            <span data-icon="overlay"></span>
+          </button>
+          <button class="alert-pill" id="alert-pill" type="button" title="Aktif eşik uyarılarını gör" hidden>
+            <span class="alert-pill-ico" data-icon="alert-triangle"></span><span id="alert-count">0</span><span class="alert-pill-label">Uyarı</span>
+          </button>
+          <div class="live-pill" id="live-pill" title="Canlı izleme durumu">
+            <span class="live-dot"></span><span id="live-text">Canlı</span>
+          </div>
+          <button class="icon-btn" id="refresh-btn" type="button" title="Şimdi yenile" aria-label="Şimdi yenile">
+            <span data-icon="refresh"></span>
+          </button>
+          <div class="palette-wrap">
+            <button class="icon-btn palette-btn" id="palette-btn" type="button" title="Pastel tema seç" aria-label="Pastel tema seç" aria-haspopup="true">
+              <span class="palette-swatch"></span>
+            </button>
+            <div class="palette-menu" id="palette-menu" role="menu" aria-label="Pastel temalar"></div>
+          </div>
+          <button class="icon-btn" id="theme-btn" type="button" title="Gece / gündüz modu" aria-label="Gece gündüz modu">
+            <span id="theme-icon" data-icon="moon"></span>
+          </button>
+          <div class="topbar-clock" aria-label="Saat">
+            <b id="clock-time">--:--</b>
+            <span id="clock-date">—</span>
+          </div>
+        </div>
+      </header>
+
+      <div class="page-scroll" id="page-scroll">
+        <section class="page active" id="page-overview" data-page-panel="overview">
+          <div class="page-skeleton">
+            <div class="skeleton sk-kpi"></div><div class="skeleton sk-kpi"></div><div class="skeleton sk-kpi"></div><div class="skeleton sk-kpi"></div>
+            <div class="skeleton sk-chart"></div><div class="skeleton sk-side"></div>
+          </div>
+        </section>
+        <section class="page" id="page-performance" data-page-panel="performance"></section>
+        <section class="page" id="page-processes" data-page-panel="processes"></section>
+        <section class="page" id="page-tabs" data-page-panel="tabs"></section>
+        <section class="page" id="page-benchmark" data-page-panel="benchmark"></section>
+        <section class="page" id="page-cleaner" data-page-panel="cleaner"></section>
+        <section class="page" id="page-startup" data-page-panel="startup"></section>
+        <section class="page" id="page-hardware" data-page-panel="hardware"></section>
+        <section class="page" id="page-settings" data-page-panel="settings"></section>
+      </div>
+    </div>
+
+    <!-- Sağ alt köşe marka rozeti -->
+    <button class="corner-badge" id="corner-badge" type="button" title="EFKPulse Hakkında" aria-label="EFKPulse Hakkında">
+      <img id="corner-logo" alt="EFKSoft" draggable="false">
+      <span class="corner-text"><b>EFKPulse</b><i>|</i><span>EFKSoft</span></span>
+    </button>
+  </div>
+
+  <div id="toast-root" aria-live="polite" aria-atomic="false"></div>
+  <div id="modal-root"></div>
+
+  <script src="js/core.js"></script>
+  <script src="js/charts.js"></script>
+  <script src="js/app.js"></script>
+  <script src="js/tab_control.js"></script>
+  <script src="js/benchmark.js"></script>
+</body>
+</html>

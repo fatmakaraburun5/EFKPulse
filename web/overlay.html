@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="tr" data-theme="blush">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#06090f">
+  <title>EFKPulse · Canlı Overlay</title>
+  <link rel="stylesheet" href="overlay.css">
+</head>
+<body>
+  <main class="overlay" id="overlay" aria-label="EFKPulse canlı sistem izleme">
+    <!-- Üst çubuk: marka, canlı durum, pin göstergesi ve gizleme -->
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <img id="brand-logo" src="../assets/efkpulse.png" alt="" width="22" height="22" draggable="false"
+               onerror="this.style.display='none';var f=document.getElementById('brand-fallback');if(f){f.removeAttribute('hidden');}">
+          <svg id="brand-fallback" class="brand-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+               stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" hidden>
+            <path d="M2.2 12.6h4.1l1.9-5.9 3.5 10.7 2.5-7.2 1.5 2.4h5.9"/>
+          </svg>
+        </span>
+        <span class="brand-name">EFK<span class="brand-accent">Pulse</span></span>
+        <span class="live-chip" id="live-chip" data-state="waiting" title="Bağlantı kuruluyor…">
+          <span class="live-dot" aria-hidden="true"></span>
+          <span id="live-label">Canlı</span>
+        </span>
+      </div>
+
+      <div class="window-actions">
+        <span class="pin-chip" id="pin-chip" role="status" aria-label="Her zaman üstte: kapalı" title="Her zaman üstte: kapalı">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+               stroke-linejoin="round" aria-hidden="true" focusable="false">
+            <path d="M12 17v5"/>
+            <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1Z"/>
+          </svg>
+          <span>Üstte</span>
+        </span>
+        <button type="button" class="icon-btn" id="hide-btn" aria-label="Overlay'i gizle" title="Gizle">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"
+               stroke-linejoin="round" aria-hidden="true" focusable="false">
+            <path d="M6 6l12 12M18 6 6 18"/>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- 2x2 metrik ızgarası -->
+    <section class="metrics" aria-label="Sistem metrikleri">
+      <!-- CPU -->
+      <article class="metric metric-cpu" id="metric-cpu" data-level="ok">
+        <div class="metric-head">
+          <span class="metric-name">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                 stroke-linejoin="round" aria-hidden="true" focusable="false">
+              <rect x="5" y="5" width="14" height="14" rx="3"/>
+              <rect x="9.3" y="9.3" width="5.4" height="5.4" rx="1.1"/>
+              <path d="M9 2.5V5M15 2.5V5M9 19v2.5M15 19v2.5M2.5 9H5M2.5 15H5M19 9h2.5M19 15h2.5"/>
+            </svg>
+            CPU
+          </span>
+          <span class="metric-tag" id="cpu-temp-tag" hidden>Tahmini</span>
+        </div>
+        <div class="metric-value" id="cpu-value">
+          <span class="value-prefix" id="cpu-prefix" hidden>%</span><span class="num" id="cpu-percent">—</span>
+        </div>
+        <div class="metric-sub" id="cpu-temp-row">
+          <span class="temp-strong" id="cpu-temp">—</span><span class="sub-sep" id="cpu-temp-sep" hidden>·</span><span class="sub-note" id="cpu-temp-note"></span>
+        </div>
+        <div class="meter" aria-hidden="true"><span class="meter-fill" id="cpu-bar"></span></div>
+      </article>
+
+      <!-- RAM -->
+      <article class="metric metric-ram" id="metric-ram" data-level="ok">
+        <div class="metric-head">
+          <span class="metric-name">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                 stroke-linejoin="round" aria-hidden="true" focusable="false">
+              <rect x="3" y="7" width="18" height="10" rx="2.5"/>
+              <path d="M7 10.4v3.2M11 10.4v3.2M15 10.4v3.2M19 10.4v3.2M7 17v3M17 17v3"/>
+            </svg>
+            RAM
+          </span>
+        </div>
+        <div class="metric-value" id="ram-value">
+          <span class="value-prefix" id="ram-prefix" hidden>%</span><span class="num" id="ram-percent">—</span>
+        </div>
+        <div class="metric-sub">
+          <span class="sub-strong" id="ram-detail">—</span>
+        </div>
+        <div class="meter" aria-hidden="true"><span class="meter-fill" id="ram-bar"></span></div>
+      </article>
+
+      <!-- Ağ -->
+      <article class="metric metric-net" id="metric-net">
+        <div class="metric-head">
+          <span class="metric-name">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                 stroke-linejoin="round" aria-hidden="true" focusable="false">
+              <path d="M8 4v16M4.5 16.5 8 20l3.5-3.5M16 20V4M12.5 7.5 16 4l3.5 3.5"/>
+            </svg>
+            AĞ
+          </span>
+        </div>
+        <div class="metric-value metric-value-net" id="net-value">
+          <span class="num" id="net-total">—</span><span class="value-unit" id="net-unit" hidden>Mbps</span>
+        </div>
+        <div class="metric-sub">
+          <span class="net-part"><span class="net-arrow net-arrow-down" aria-hidden="true">↓</span><span id="net-down">—</span></span>
+          <span class="sub-sep" aria-hidden="true">·</span>
+          <span class="net-part"><span class="net-arrow net-arrow-up" aria-hidden="true">↑</span><span id="net-up">—</span></span>
+        </div>
+        <div class="meter" aria-hidden="true"><span class="meter-fill" id="net-bar"></span></div>
+      </article>
+
+      <!-- Ping -->
+      <article class="metric metric-ping" id="metric-ping" data-quality="none">
+        <div class="metric-head">
+          <span class="metric-name">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                 stroke-linejoin="round" aria-hidden="true" focusable="false">
+              <path d="M4.2 17.5a8.5 8.5 0 1 1 15.6 0"/>
+              <path d="m12 14.5 4.3-4.8"/>
+              <circle cx="12" cy="14.6" r="1.5" fill="currentColor" stroke="none"/>
+            </svg>
+            PING
+          </span>
+        </div>
+        <div class="metric-value metric-value-ping" id="ping-value">
+          <span class="num" id="ping-ms">—</span><span class="value-unit" id="ping-unit" hidden>ms</span>
+        </div>
+        <div class="metric-sub">
+          <span class="ping-dot" id="ping-dot" aria-hidden="true"></span>
+          <span class="ping-target" id="ping-target">—</span>
+          <span class="sub-sep" id="ping-fail-sep" aria-hidden="true" hidden>·</span>
+          <span class="ping-fail" id="ping-fail" hidden>erişilemiyor</span>
+        </div>
+        <div class="meter" aria-hidden="true"><span class="meter-fill" id="ping-bar"></span></div>
+      </article>
+    </section>
+
+    <!-- Alt bilgi: son güncelleme / bağlantı durumu / tahmini ısı notu -->
+    <footer class="footer">
+      <span class="footer-status" id="footer-status" data-tone="waiting">Veri bekleniyor…</span>
+      <span class="footer-note" id="footer-note" hidden></span>
+    </footer>
+  </main>
+
+  <script src="js/overlay.js"></script>
+</body>
+</html>

@@ -1,0 +1,5 @@
+# EFKPulse çalışma zamanı bağımlılıkları (Windows 10/11, Python 3.10+)
+pywebview>=5.4,<7          # Masaüstü penceresi (Windows'ta Edge WebView2 / WinForms)
+psutil>=5.9                # CPU, bellek, disk, ağ, süreç ve batarya verileri
+Pillow>=10.0               # Logo algılama, pencere ikonu (.ico) üretimi
+uiautomation>=2.0.18          # Windows UI Automation ile tarayıcı sekmelerini listeleme/kapatma
