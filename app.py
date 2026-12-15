@@ -456,28 +456,72 @@ class EFKPulseApi:
                 return False
         return default
 
+    def _ui_post(self, fn) -> bool:
+        """WinForms UI thread'ine async gönder (JS API worker'ından çağrılırken deadlock önler).
+
+        pywebview JS bridge, Python API dönüşünü beklerken UI thread'i bloklar.
+        Bu sırada window.show/hide/on_top gibi WinForms Invoke gerektiren çağrılar
+        deadlock'a yol açar. Bu yüzden pencere işlemlerini BeginInvoke ile async post ederiz.
+        """
+        try:
+            from webview.platforms.winforms import BrowserView  # type: ignore[import-not-found]
+        except Exception:
+            return False
+        for win in (self._overlay_window, self._window):
+            if win is None:
+                continue
+            native = BrowserView.instances.get(getattr(win, "uid", None))
+            begin = getattr(native, "BeginInvoke", None)
+            if begin is None:
+                continue
+            try:
+                import System  # type: ignore[import-not-found]  # pythonnet (pywebview WinForms)
+
+                begin(System.Action(fn))
+                return True
+            except Exception:
+                try:
+                    begin(fn)
+                    return True
+                except Exception:
+                    continue
+        return False
+
     def _apply_overlay_window_state(self, show: bool, topmost: bool) -> tuple[bool, str | None]:
         win = self._overlay_window
         if win is None:
             return False, None
-        try:
-            win.on_top = bool(topmost)
-        except Exception as exc:
-            log.debug("Overlay on_top ayarlanamadı: %s", exc)
-        try:
-            if show:
-                win.show()
-                self._overlay_visible = True
-                try:
-                    win.on_top = bool(topmost)
-                except Exception:
-                    pass
-            else:
-                win.hide()
-                self._overlay_visible = False
-            return True, None
-        except Exception as exc:
-            return False, f"Overlay penceresi {'gösterilemedi' if show else 'gizlenemedi'}: {exc}"
+
+        def _do() -> None:
+            try:
+                win.on_top = bool(topmost)
+            except Exception as exc:
+                log.debug("Overlay on_top ayarlanamadı: %s", exc)
+            try:
+                if show:
+                    win.show()
+                    self._overlay_visible = True
+                    try:
+                        win.on_top = bool(topmost)
+                    except Exception:
+                        pass
+                else:
+                    win.hide()
+                    self._overlay_visible = False
+            except Exception as exc:
+                log.debug("Overlay pencere durumu uygulanamadı: %s", exc)
+
+        posted = self._ui_post(_do)
+        if not posted:
+            # WinForms dışı backend / tarayıcı modu: doğrudan uygula.
+            try:
+                _do()
+            except Exception as exc:
+                return False, f"Overlay penceresi {'gösterilemedi' if show else 'gizlenemedi'}: {exc}"
+        else:
+            # Async post edildi; durum iyimser güncellenir (UI thread birazdan uygular).
+            self._overlay_visible = bool(show)
+        return True, None
 
     # --------------------------------------------------------------- iç yardımcılar
     @staticmethod
@@ -799,11 +843,19 @@ class EFKPulseApi:
                 self.ensure_overlay_window()
             supported = self._overlay_window is not None
             if supported:
-                try:
-                    self._overlay_window.on_top = value
-                except Exception as exc:
-                    log.warning("Overlay her zaman üstte ayarlanamadı: %s", exc)
-                    return {"ok": False, "supported": True, "visible": bool(self._overlay_visible), "topmost": saved.get("overlay_topmost", True) is not False, "enabled": saved.get("overlay_enabled", True) is not False, "error": f"Her zaman üstte modu değiştirilemedi: {exc}"}
+                def _do() -> None:
+                    try:
+                        win = self._overlay_window
+                        if win is not None:
+                            win.on_top = value
+                    except Exception as exc:
+                        log.debug("Overlay her zaman üstte ayarlanamadı: %s", exc)
+                if not self._ui_post(_do):
+                    try:
+                        self._overlay_window.on_top = value
+                    except Exception as exc:
+                        log.warning("Overlay her zaman üstte ayarlanamadı: %s", exc)
+                        return {"ok": False, "supported": True, "visible": bool(self._overlay_visible), "topmost": saved.get("overlay_topmost", True) is not False, "enabled": saved.get("overlay_enabled", True) is not False, "error": f"Her zaman üstte modu değiştirilemedi: {exc}"}
             return {
                 "ok": True, "supported": supported, "visible": bool(supported and self._overlay_visible),
                 "topmost": value, "enabled": saved.get("overlay_enabled", True) is not False,
@@ -815,11 +867,18 @@ class EFKPulseApi:
     def hide_overlay(self) -> dict[str, Any]:
         try:
             saved = self.settings.update({"overlay_enabled": False})
-            if self._overlay_window is not None:
-                try:
-                    self._overlay_window.hide()
-                except Exception as exc:
-                    log.debug("Overlay gizlenemedi: %s", exc)
+            win = self._overlay_window
+            if win is not None:
+                def _do() -> None:
+                    try:
+                        win.hide()
+                    except Exception as exc:
+                        log.debug("Overlay gizlenemedi: %s", exc)
+                if not self._ui_post(_do):
+                    try:
+                        win.hide()
+                    except Exception as exc:
+                        log.debug("Overlay gizlenemedi: %s", exc)
             self._overlay_visible = False
             return {
                 "ok": True, "supported": self._overlay_window is not None, "visible": False,
@@ -1495,6 +1554,9 @@ def run_gui_mode(api: EFKPulseApi, debug: bool) -> int:
             **win_kwargs,
         )
         api.attach_window(window)
+        # Overlay penceresi webview.start() öncesinde oluşturulur; çalışan UI'da sonradan
+        # ikinci WebView2 penceresi açmak ana pencerenin donmasına neden oluyordu.
+        api.ensure_overlay_window()
 
         # Arka plan / oyun modu overlay penceresi ana pencere yüklendikten sonra
         # (get_overlay_state çağrısı veya aşağıdaki arka plan göreviyle) oluşturulur.
@@ -1538,7 +1600,7 @@ def run_gui_mode(api: EFKPulseApi, debug: bool) -> int:
         storage.mkdir(parents=True, exist_ok=True)
         log.info("EFKPulse masaüstü penceresi açılıyor (ikon: %s)", icon_path)
         webview.start(
-            func=_ensure_overlay_after_start,
+            func=None,
             icon=icon_path if icon_path and os.path.isfile(icon_path) else None,
             debug=debug,
             private_mode=False,

@@ -33,7 +33,7 @@ if errorlevel 1 (
 )
 
 echo [EFKPulse] Tek dosya EXE derleniyor: dist\EFKPulse.exe ...
-"%PYEXE%" -m PyInstaller --noconfirm --clean "%~dp0EFKPulse.spec"
+"%PYEXE%" "%~dp0packaging\build_exe.py"
 if errorlevel 1 (
     echo [EFKPulse] Derleme basarisiz oldu.
     pause

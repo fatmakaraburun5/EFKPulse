@@ -341,6 +341,14 @@ def _get_native_api() -> _WinProcessApi:
     return _NATIVE_API
 
 
+def _ppid_snapshot() -> dict[int, int] | None:
+    # Windows'ta Process.ppid() her çağrıda tüm süreç tablosunu okur; yenileme başına tek seferde alınır.
+    try:
+        return dict(psutil._ppid_map())  # type: ignore[attr-defined]
+    except Exception:
+        return None
+
+
 class ProcessManager:
     REFRESH_INTERVAL = 2.5
 
@@ -418,13 +426,13 @@ class ProcessManager:
         new_state: dict[int, dict[str, Any]] = {}
         items: list[dict[str, Any]] = []
 
+        ppids = _ppid_snapshot()
         for pid in psutil.pids():
             try:
                 proc = psutil.Process(pid)
                 name = proc.name() or f"PID {pid}"
                 try:
-                    # ppid() hızlıdır; gruplama ve ebeveyn tespiti için kullanılır.
-                    parent_pid = int(proc.ppid() or 0)
+                    parent_pid = int(ppids[pid]) if ppids is not None and pid in ppids else int(proc.ppid() or 0)
                 except Exception:
                     parent_pid = 0
             except (psutil.NoSuchProcess, psutil.ZombieProcess, psutil.AccessDenied, OSError):
