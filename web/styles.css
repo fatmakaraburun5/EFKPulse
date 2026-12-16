@@ -1447,3 +1447,11 @@ img { max-width: 100%; }
 @media (max-width: 900px) {
   .overlay-settings-grid { grid-template-columns: 1fr; }
 }
+
+/* Overlay saydamlık kontrolü */
+.overlay-opacity-row { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+.overlay-opacity-row .toggle-text { flex: 1 1 260px; }
+.overlay-opacity-control { display: flex; align-items: center; gap: 10px; }
+.overlay-opacity-control input[type="range"] { width: 180px; }
+.overlay-opacity-control output { min-width: 44px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.overlay-opacity-presets { display: flex; gap: 6px; flex-wrap: wrap; }

@@ -36,11 +36,20 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "window": {"x": None, "y": None, "width": 1440, "height": 900},
     "overlay_enabled": True,   # arka plan / oyun modu overlay widget'ı görünür mü
     "overlay_topmost": True,   # overlay her zaman üstte (Always on Top)
+    "overlay_opacity": 80,
     "test_history": [],
     "last_restart_app": "",
 }
 
 THEMES: tuple[str, ...] = ("blush", "nude", "sage", "slate")
+OVERLAY_OPACITY_RANGE = (20, 90)
+
+
+def _clamp_opacity(value: Any) -> int | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    low, high = OVERLAY_OPACITY_RANGE
+    return int(max(low, min(high, round(value))))
 LIGHT_THEMES: tuple[str, ...] = ("blush", "nude", "sage")
 
 # Eşikler için makul aralıklar (alt, üst).
@@ -162,6 +171,11 @@ def _sanitize(raw: Any) -> dict[str, Any]:
             flag = _coerce_bool(raw[key])
             if flag is not None:
                 result[key] = flag
+
+    if "overlay_opacity" in raw:
+        opacity = _clamp_opacity(raw["overlay_opacity"])
+        if opacity is not None:
+            result["overlay_opacity"] = opacity
 
     window_raw = raw.get("window")
     if isinstance(window_raw, dict):
@@ -340,6 +354,11 @@ class SettingsStore:
                     data[key] = flag
 
         # Pencere konumu ve boyutu
+        if "overlay_opacity" in patch:
+            opacity = _clamp_opacity(patch["overlay_opacity"])
+            if opacity is not None:
+                data["overlay_opacity"] = opacity
+
         window = patch.get("window")
         if isinstance(window, dict):
             current = data["window"]

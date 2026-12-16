@@ -137,6 +137,7 @@ API_METHODS = {
     "get_overlay_state",
     "set_overlay_visible",
     "set_overlay_topmost",
+    "set_overlay_opacity",
     "hide_overlay",
     "get_overlay_snapshot",
     "start_benchmark",
@@ -390,12 +391,13 @@ class EFKPulseApi:
                     "EFKPulse Overlay",
                     url=overlay_html.as_uri(),
                     js_api=self,
-                    width=312,
-                    height=204,
+                    width=200,
+                    height=96,
                     x=16,
                     y=16,
                     resizable=False,
                     frameless=True,
+                    transparent=True,
                     easy_drag=True,
                     hidden=True,
                     on_top=saved_overlay.get("overlay_topmost", True) is not False,
@@ -487,10 +489,51 @@ class EFKPulseApi:
                     continue
         return False
 
+    def _overlay_opacity_percent(self) -> int:
+        try:
+            value = self.settings.load().get("overlay_opacity", 80)
+            return int(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else 80
+        except Exception:
+            return 80
+
+    def _apply_overlay_opacity(self, percent: int) -> None:
+        """Overlay penceresinin saydamlığını (WinForms Form.Opacity) gerçek zamanlı uygular."""
+        win = self._overlay_window
+        if win is None:
+            return
+        alpha = max(0.2, min(0.9, float(percent) / 100.0))
+
+        def _do() -> None:
+            try:
+                from webview.platforms.winforms import BrowserView  # type: ignore[import-not-found]
+
+                form = BrowserView.instances.get(getattr(win, "uid", None))
+                if form is not None:
+                    form.Opacity = alpha
+            except Exception as exc:
+                log.debug("Overlay saydamlığı uygulanamadı: %s", exc)
+
+        if not self._ui_post(_do):
+            _do()
+
+    def set_overlay_opacity(self, opacity: Any = 80) -> dict[str, Any]:
+        try:
+            saved = self.settings.update({"overlay_opacity": float(opacity)})
+            percent = int(saved.get("overlay_opacity", 80))
+            self._apply_overlay_opacity(percent)
+            return {
+                "ok": True, "supported": self._overlay_window is not None, "opacity": percent,
+                "message": f"Overlay şeffaflığı %{percent} olarak ayarlandı.",
+            }
+        except Exception as exc:
+            return self._error(exc, "Overlay şeffaflığı ayarlanamadı")
+
     def _apply_overlay_window_state(self, show: bool, topmost: bool) -> tuple[bool, str | None]:
         win = self._overlay_window
         if win is None:
             return False, None
+        if show:
+            self._apply_overlay_opacity(self._overlay_opacity_percent())
 
         def _do() -> None:
             try:
@@ -803,6 +846,7 @@ class EFKPulseApi:
                 "visible": bool(supported and self._overlay_visible),
                 "topmost": settings.get("overlay_topmost", True) is not False,
                 "enabled": settings.get("overlay_enabled", True) is not False,
+                "opacity": settings.get("overlay_opacity", 80),
             }
         except Exception as exc:
             return {"ok": False, "supported": False, "visible": False, "topmost": True, "enabled": False, "error": f"Overlay durumu okunamadı: {exc}"}
@@ -1003,6 +1047,7 @@ class EFKPulseApi:
                 "pingTarget": ping.get("target") or "1.1.1.1",
                 "pingOk": bool(ping.get("ok")),
                 "topmost": settings.get("overlay_topmost", True) is not False,
+                "opacity": settings.get("overlay_opacity", 80),
                 "visible": bool(self._overlay_window is not None and self._overlay_visible),
                 "theme": theme,
                 "uptimeSec": latest.get("uptime"),

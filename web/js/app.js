@@ -351,6 +351,7 @@
         supported: !!res.supported,
         visible: !!res.visible,
         topmost: res.topmost !== false,
+        opacity: Number(res.opacity) || 80,
         busy: false
       };
       if (State.settings) {
@@ -2314,6 +2315,7 @@
     const overlaySupported = !!overlayState.supported;
     const overlayVisible = !!overlayState.visible;
     const overlayTopmost = overlayState.topmost !== false;
+  const overlayOpacity = Math.round(Number(overlayState.opacity)) || 80;
 
     page.innerHTML = `
       <div class="settings-grid">
@@ -2350,6 +2352,18 @@
               <span class="toggle-ico">${icon('pin')}</span>
               <div class="toggle-text"><b>Her zaman üstte (Always on Top)</b><small>Overlay diğer pencerelerin ve oyunların üzerinde kalır. Kapalıyken normal pencere gibi davranır.</small></div>
               <button class="switch ${overlayTopmost ? 'on' : ''}" type="button" role="switch" aria-checked="${overlayTopmost ? 'true' : 'false'}" id="overlay-topmost-toggle" title="Her zaman üstte modunu aç / kapat"><span></span></button>
+            </div>
+          </div>
+          <div class="setting-toggle-row overlay-opacity-row">
+            <div class="toggle-text"><b>Overlay Şeffaflığı</b><small>Widget'ın saydamlığı: %20 çok saydam, %90 belirgin. Değişiklik açık overlay'e anında uygulanır ve kaydedilir.</small></div>
+            <div class="overlay-opacity-control">
+              <input type="range" id="overlay-opacity-range" min="20" max="90" step="5" value="${overlayOpacity}" aria-label="Overlay şeffaflığı">
+              <output id="overlay-opacity-value">%${overlayOpacity}</output>
+            </div>
+            <div class="overlay-opacity-presets">
+              <button type="button" class="btn btn-ghost btn-sm" data-opacity="30">Saydam</button>
+              <button type="button" class="btn btn-ghost btn-sm" data-opacity="60">Dengeli</button>
+              <button type="button" class="btn btn-ghost btn-sm" data-opacity="85">Belirgin</button>
             </div>
           </div>
           <p class="hint">${overlaySupported
@@ -2440,6 +2454,25 @@
     if (overlayTopmostToggle) overlayTopmostToggle.addEventListener('click', async () => {
       await setOverlayOptions({ topmost: !overlayTopmost });
     });
+    const opacityRange = document.getElementById('overlay-opacity-range');
+    const opacityOutput = document.getElementById('overlay-opacity-value');
+    const applyOverlayOpacity = async (value) => {
+      const next = Math.min(90, Math.max(20, Math.round(Number(value) / 5) * 5));
+      if (opacityRange) opacityRange.value = String(next);
+      if (opacityOutput) opacityOutput.textContent = `%${next}`;
+      if (State.overlay) State.overlay.opacity = next;
+      try {
+        const res = await apiCall('set_overlay_opacity', [next]);
+        if (res && res.ok === false) toast(res.error || 'Overlay şeffaflığı ayarlanamadı.', { type: 'error', duration: 3400 });
+      } catch (err) {
+        toast(err.message || 'Overlay şeffaflığı ayarlanamadı.', { type: 'error', duration: 3400 });
+      }
+    };
+    if (opacityRange) {
+      opacityRange.addEventListener('input', () => { if (opacityOutput) opacityOutput.textContent = `%${opacityRange.value}`; });
+      opacityRange.addEventListener('change', () => applyOverlayOpacity(opacityRange.value));
+    }
+    $$('[data-opacity]', page).forEach((btn) => btn.addEventListener('click', () => applyOverlayOpacity(btn.dataset.opacity)));
     let thresholdSaveTimer = null;
     $$('.threshold-range', page).forEach((input) => {
       const applyThreshold = () => {
