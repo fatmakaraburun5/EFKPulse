@@ -26,6 +26,7 @@ import copy
 import logging
 import math
 import os
+import re
 import shutil
 import threading
 import time
@@ -223,6 +224,183 @@ def classify_sensor_kind(label: Any) -> str:
     return "other"
 
 
+_ACPI_ZONE_HINTS = ("thermal zone", "thermalzone", "termal bölge", "acpi zone", "acpi termal")
+_ACPI_ZONE_CODE_RE = re.compile(r"(?:(?:tz)?(?:tz|thm)|thrm|tmp)\d+")
+_GENERIC_GPU_PARTS = {
+    "gpu", "gpu core", "gpu hot spot", "gpu hotspot", "gpu memory", "gpu vram",
+    "core", "hot spot", "hotspot", "video", "graphics", "radeon", "nvidia", "geforce", "amd", "intel",
+}
+_GENERIC_DISK_PARTS = {
+    "disk", "nvme", "ssd", "hdd", "drive", "storage", "hard disk", "depolama",
+    "depolama diski", "disk sıcaklığı", "sıcaklık", "temperature",
+}
+_GENERIC_RAM_PARTS = {"memory", "ram", "bellek", "sistem belleği", "physical memory", "memory temperature"}
+
+
+def _is_acpi_zone_label(label: Any) -> bool:
+    """``TZ.TZ01``, ``TZ.THM0``, ``TZ00`` gibi ham ACPI termal bölge adlarını tanır."""
+    text = str(label or "").strip().casefold()
+    if not text:
+        return False
+    if any(hint in text for hint in _ACPI_ZONE_HINTS):
+        return True
+    compact = re.sub(r"[\s._\-\\/]+", "", text)
+    return bool(_ACPI_ZONE_CODE_RE.fullmatch(compact))
+
+
+def friendly_sensor_info(
+    label: Any,
+    kind: Any = "other",
+    source: Any = "",
+    estimated: bool = False,
+) -> dict[str, Any]:
+    """Ham sensör etiketini kullanıcıya gösterilecek anlaşılır Türkçe bilgiye çevirir.
+
+    Dönen sözlük: ``name`` (kart başlığı), ``component`` (bileşen adı),
+    ``detail`` (neyin sıcaklığı olduğunu açıklayan kısa metin), ``kind``
+    (cpu/gpu/disk/other) ve ACPI termal bölgesi ise ``acpiZone`` içerir.
+    Ham ``label`` alanı değiştirilmez; böylece teknik kimlik korunur.
+    """
+    raw = str(label or "").strip() or "Sıcaklık Sensörü"
+    low = raw.casefold()
+    src_low = str(source or "").strip().casefold()
+    raw_kind = str(kind or "other").strip().casefold()
+    if raw_kind not in VALID_KINDS:
+        raw_kind = "other"
+
+    if estimated or "tahmini" in low or "estimated" in low:
+        return {
+            "name": "İşlemci (CPU) · Tahmini Yük Isısı",
+            "component": "İşlemci (CPU)",
+            "detail": "Gerçek sensör okunamadı; sistem yükünden hesaplanan tahmini değer",
+            "kind": "cpu",
+        }
+
+    if _is_acpi_zone_label(raw):
+        return {
+            "name": "İşlemci (CPU) Termal Bölgesi",
+            "component": "İşlemci (CPU)",
+            "detail": "Anakart üzerindeki ACPI termal bölgesi · işlemci/sistem çevresi",
+            "kind": "cpu",
+            "acpiZone": True,
+        }
+
+    gpu_like = raw_kind == "gpu" or any(
+        token in low for token in ("gpu", "radeon", "nvidia", "geforce", "graphics", "amdgpu", "ekran kartı")
+    )
+    if gpu_like:
+        base = re.sub(r"\s*\((?:gpu|ekran kartı)\)\s*$", "", raw, flags=re.IGNORECASE).strip()
+        base_low = base.casefold()
+        if not base_low or base_low in _GENERIC_GPU_PARTS:
+            base = ""
+        if "hot spot" in low or "hotspot" in low:
+            part, detail = "Sıcak Nokta", "Ekran kartı sıcak nokta sıcaklığı"
+        elif "memory" in low or "vram" in low:
+            part, detail = "Bellek (VRAM)", "Ekran kartı bellek sıcaklığı"
+        elif "core" in low:
+            part, detail = "Çekirdek", "Ekran kartı çekirdek sıcaklığı"
+        else:
+            part, detail = "", "Ekran kartı sıcaklığı"
+        pieces = ["Ekran Kartı (GPU)"]
+        if base:
+            pieces.append(base)
+        if part and part.casefold() not in base_low:
+            pieces.append(part)
+        if "nvidia" in src_low:
+            detail = f"{detail} · NVIDIA sürücüsü"
+        return {
+            "name": " · ".join(pieces),
+            "component": "Ekran Kartı (GPU)",
+            "detail": detail,
+            "kind": "gpu",
+        }
+
+    disk_like = raw_kind == "disk" or any(
+        token in low for token in ("disk", "nvme", "ssd", "hdd", "drive", "storage", "depolama", "hard disk")
+    )
+    if disk_like:
+        model = re.sub(r"\s*\((?:disk|depolama|ssd|hdd|storage)\)\s*$", "", raw, flags=re.IGNORECASE).strip()
+        if not model or model.casefold() in _GENERIC_DISK_PARTS:
+            model = ""
+        name = "Depolama Diski (SSD/HDD)" if not model else f"Depolama Diski · {model}"
+        return {
+            "name": name,
+            "component": "Depolama Diski",
+            "detail": "SSD/HDD depolama diski sıcaklığı",
+            "kind": "disk",
+        }
+
+    if re.search(r"\b(ram|memory|dimm|bellek)\b", low):
+        name = "Bellek (RAM)" if low in _GENERIC_RAM_PARTS else f"Bellek (RAM) · {raw}"
+        return {
+            "name": name,
+            "component": "Bellek (RAM)",
+            "detail": "Bellek (RAM) sıcaklığı",
+            "kind": raw_kind,
+        }
+
+    if any(token in low for token in ("motherboard", "mainboard", "anakart", "chipset", "pch", "system board", "sistem kartı")) or low in ("system", "sistem"):
+        if low in ("system", "sistem"):
+            name = "Anakart / Sistem"
+        elif "anakart" in low:
+            name = raw
+        else:
+            name = f"Anakart · {raw}"
+        return {
+            "name": name,
+            "component": "Anakart",
+            "detail": "Anakart üzerindeki sıcaklık sensörü",
+            "kind": "other",
+        }
+
+    cpu_like = raw_kind == "cpu" or any(
+        token in low
+        for token in ("cpu", "processor", "package", "core", "tctl", "tdie", "k10temp", "ryzen", "intel", "amdcpu", "işlemci")
+    )
+    if cpu_like:
+        detail = "İşlemci sıcaklığı"
+        if "package" in low:
+            match = re.search(r"(?:package(?:\s*id)?|paket)\s*#?\s*(\d+)", low)
+            part = f"Paket {match.group(1)}" if match else "Paket"
+            name = f"İşlemci (CPU) · {part}"
+            detail = "İşlemci paket (CPU Package) sıcaklığı"
+        elif "tctl" in low or "tdie" in low:
+            name = "İşlemci (CPU) · Tctl/Tdie"
+            detail = "AMD işlemci çekirdek sıcaklığı (Tctl/Tdie)"
+        else:
+            match = re.search(r"\bcore\s*#?\s*(\d+)", low)
+            if match:
+                name = f"İşlemci (CPU) · Çekirdek {match.group(1)}"
+                detail = "İşlemci çekirdeği sıcaklığı"
+            elif low in ("cpu", "processor", "i̇şlemci", "işlemci", "cpu temperature", "işlemci sıcaklığı"):
+                name = "İşlemci (CPU)"
+            elif "işlemci" in low:
+                name = raw
+            else:
+                name = f"İşlemci (CPU) · {raw}"
+        if "coretemp" in low:
+            detail = f"{detail} · coretemp"
+        elif "k10temp" in low:
+            detail = f"{detail} · k10temp"
+        return {
+            "name": name,
+            "component": "İşlemci (CPU)",
+            "detail": detail,
+            "kind": "cpu",
+        }
+
+    if low in ("sistem sensörü", "sistem / anakart", "anakart / sistem"):
+        name = raw
+    else:
+        name = f"Sistem Sensörü · {raw}"
+    return {
+        "name": name,
+        "component": "Sistem / Diğer",
+        "detail": "Sistem / anakart sıcaklık sensörü",
+        "kind": raw_kind,
+    }
+
+
 def _normalize_sensor(item: Any) -> dict[str, Any] | None:
     if not isinstance(item, dict):
         return None
@@ -255,6 +433,26 @@ def dedupe_sensors(items: Any) -> list[dict[str, Any]]:
             continue
         seen.add(key)
         result.append(sensor)
+
+    acpi_total = sum(1 for s in result if not s.get("estimated") and _is_acpi_zone_label(s["label"]))
+    acpi_index = 0
+    for sensor in result:
+        meta = friendly_sensor_info(
+            sensor["label"],
+            sensor.get("kind"),
+            sensor.get("source"),
+            estimated=bool(sensor.get("estimated")),
+        )
+        if meta.pop("acpiZone", False):
+            acpi_index += 1
+            if acpi_total > 1:
+                meta["name"] = f"{meta['name']} {acpi_index}"
+        sensor["name"] = meta["name"]
+        sensor["component"] = meta["component"]
+        sensor["detail"] = meta["detail"]
+        meta_kind = meta.get("kind")
+        if meta_kind in VALID_KINDS:
+            sensor["kind"] = meta_kind
     return result
 
 

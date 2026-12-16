@@ -16,7 +16,7 @@ import psutil
 
 from .gpu import GpuCollector
 from .hardware import HardwareInfo, _volume_label, read_nvidia_gpu_temps, read_thermal_zones, reset_thermal_cache
-from .thermal import build_estimated_thermal
+from .thermal import build_estimated_thermal, dedupe_sensors
 from .util import clamp, safe_float, safe_int
 
 log = logging.getLogger("efkpulse.monitor")
@@ -214,8 +214,10 @@ class SystemMonitor:
                         continue
                     key = str(item.get("label", "")).strip().casefold()
                     if key and key not in seen:
-                        seen.add(key)
-                        zones.append(dict(item))
+                        enriched = dedupe_sensors([item])
+                        if enriched:
+                            seen.add(key)
+                            zones.append(enriched[0])
             except Exception:
                 pass
         cached = self._hardware.peek()
@@ -226,8 +228,12 @@ class SystemMonitor:
                     label = f"{disk.get('name', 'Disk')} (Disk)"
                     key = label.casefold()
                     if key not in seen:
-                        seen.add(key)
-                        zones.append({"label": label, "value": temp, "source": "Storage Reliability"})
+                        enriched = dedupe_sensors(
+                            [{"label": label, "value": temp, "source": "Storage Reliability", "kind": "disk"}]
+                        )
+                        if enriched:
+                            seen.add(key)
+                            zones.append(enriched[0])
         self._thermal = zones
 
     @staticmethod
@@ -270,9 +276,15 @@ class SystemMonitor:
         write_bps: float,
     ) -> dict[str, Any]:
         """En çok zorlanan ve/veya en çok ısınan bileşeni belirler."""
-        cpu_temps = [safe_float(t.get("value"), 0.0) for t in thermal if self._sensor_kind(t.get("label", "")) == "cpu"]
-        gpu_temps = [safe_float(t.get("value"), 0.0) for t in thermal if self._sensor_kind(t.get("label", "")) == "gpu"]
-        disk_temps = [safe_float(t.get("value"), 0.0) for t in thermal if self._sensor_kind(t.get("label", "")) == "disk"]
+        def temp_kind(item: dict[str, Any]) -> str:
+            stored = str(item.get("kind") or "").strip().casefold()
+            if stored in ("cpu", "gpu", "disk"):
+                return stored
+            return self._sensor_kind(item.get("label", ""))
+
+        cpu_temps = [safe_float(t.get("value"), 0.0) for t in thermal if temp_kind(t) == "cpu"]
+        gpu_temps = [safe_float(t.get("value"), 0.0) for t in thermal if temp_kind(t) == "gpu"]
+        disk_temps = [safe_float(t.get("value"), 0.0) for t in thermal if temp_kind(t) == "disk"]
         cpu_temp = max(cpu_temps) if cpu_temps else None
         gpu_temp = max(gpu_temps) if gpu_temps else None
         disk_temp = max(disk_temps) if disk_temps else None

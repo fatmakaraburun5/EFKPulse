@@ -272,6 +272,87 @@
     return 'other';
   }
 
+  function sensorDisplay(t) {
+    const raw = String((t && (t.label || t.name)) || 'Sıcaklık Sensörü').trim();
+    const src = String((t && t.source) || 'Sensör').trim() || 'Sensör';
+    const kind = String((t && t.kind) || '').toLowerCase();
+    const estimated = !!(t && (t.estimated || /tahmini|estimated/i.test(raw + ' ' + src)));
+    if (t && t.name) {
+      return {
+        name: String(t.name),
+        detail: String(t.detail || (estimated ? 'Gerçek sensör okunamadı; sistem yükünden hesaplanan tahmini değer' : '')),
+        source: src, raw, estimated
+      };
+    }
+    // Backend alanı yoksa (örn. disk kaydı veya eski önbellek) etiketi anlamlı Türkçe ada çevir.
+    let name = `Sistem Sensörü · ${raw}`;
+    let detail = 'Sistem / anakart sıcaklık sensörü';
+    const compact = raw.toLowerCase().replace(/[\s._\\/-]+/g, '');
+    const isZone = /^(?:tztz|tzthm|thm|tz|thrm|tmp)\d+$/.test(compact) || /thermal zone|termal bölge|acpi zone/i.test(raw);
+    if (estimated) {
+      name = 'İşlemci (CPU) · Tahmini Yük Isısı';
+      detail = 'Gerçek sensör okunamadı; sistem yükünden hesaplanan tahmini değer';
+    } else if (isZone) {
+      name = 'İşlemci (CPU) Termal Bölgesi';
+      detail = 'Anakart üzerindeki ACPI termal bölgesi · işlemci/sistem çevresi';
+    } else if (kind === 'gpu' || /gpu|radeon|nvidia|geforce|graphics|ekran kartı/i.test(raw)) {
+      let base = raw.replace(/\s*\((?:gpu|ekran kartı)\)\s*$/i, '').trim();
+      if (/^(gpu|gpu core|gpu hot ?spot|gpu memory|gpu vram|core|hot ?spot|radeon|nvidia|geforce|graphics|video)$/i.test(base)) base = '';
+      const part = /hot ?spot/i.test(raw) ? 'Sıcak Nokta' : /memory|vram/i.test(raw) ? 'Bellek (VRAM)' : /core/i.test(raw) ? 'Çekirdek' : '';
+      name = ['Ekran Kartı (GPU)', base, part].filter(Boolean).join(' · ');
+      detail = part === 'Çekirdek' ? 'Ekran kartı çekirdek sıcaklığı' : part === 'Sıcak Nokta' ? 'Ekran kartı sıcak nokta sıcaklığı' : part === 'Bellek (VRAM)' ? 'Ekran kartı bellek sıcaklığı' : 'Ekran kartı sıcaklığı';
+    } else if (kind === 'disk' || /disk|nvme|ssd|hdd|drive|storage|depolama/i.test(raw)) {
+      let model = raw.replace(/\s*\((?:disk|depolama|ssd|hdd|storage)\)\s*$/i, '').trim();
+      if (/^(disk|nvme|ssd|hdd|drive|storage|hard disk|depolama)$/i.test(model)) model = '';
+      name = model ? `Depolama Diski · ${model}` : 'Depolama Diski (SSD/HDD)';
+      detail = 'SSD/HDD depolama diski sıcaklığı';
+    } else if (/\b(ram|memory|dimm|bellek)\b/i.test(raw)) {
+      name = /^(memory|ram|bellek)$/i.test(raw) ? 'Bellek (RAM)' : `Bellek (RAM) · ${raw}`;
+      detail = 'Bellek (RAM) sıcaklığı';
+    } else if (/motherboard|mainboard|anakart|chipset|pch/i.test(raw) || /^(system|sistem)$/i.test(raw)) {
+      name = /^(system|sistem)$/i.test(raw) ? 'Anakart / Sistem' : (/anakart/i.test(raw) ? raw : `Anakart · ${raw}`);
+      detail = 'Anakart üzerindeki sıcaklık sensörü';
+    } else if (kind === 'cpu' || /cpu|processor|package|core|tctl|tdie|k10temp|ryzen|intel|işlemci/i.test(raw)) {
+      const pkg = raw.match(/package(?:\s*id)?\s*#?\s*(\d+)/i);
+      const core = raw.match(/\bcore\s*#?\s*(\d+)/i);
+      if (/package/i.test(raw)) {
+        name = `İşlemci (CPU) · ${pkg ? 'Paket ' + pkg[1] : 'Paket'}`;
+        detail = 'İşlemci paket (CPU Package) sıcaklığı';
+      } else if (/tctl|tdie/i.test(raw)) {
+        name = 'İşlemci (CPU) · Tctl/Tdie';
+        detail = 'AMD işlemci çekirdek sıcaklığı (Tctl/Tdie)';
+      } else if (core) {
+        name = `İşlemci (CPU) · Çekirdek ${core[1]}`;
+        detail = 'İşlemci çekirdeği sıcaklığı';
+      } else if (/^(cpu|processor|işlemci|cpu temperature|işlemci sıcaklığı)$/i.test(raw)) {
+        name = 'İşlemci (CPU)';
+        detail = 'İşlemci sıcaklığı';
+      } else if (/işlemci/i.test(raw)) {
+        name = raw;
+        detail = 'İşlemci sıcaklığı';
+      } else {
+        name = `İşlemci (CPU) · ${raw}`;
+        detail = 'İşlemci sıcaklığı';
+      }
+    }
+    return { name, detail, source: src, raw, estimated };
+  }
+
+  function renderSensorTiles(sensors) {
+    return `<div class="sensor-grid">${(sensors || []).map((t) => {
+      const d = sensorDisplay(t);
+      const temp = Number(t.value) || 0;
+      const width = clamp(((temp - 25) / 75) * 100, 3, 100);
+      const tip = [d.raw, d.source].filter(Boolean).join(' · ');
+      return `<div class="sensor-tile">
+        <div class="sensor-label" title="${escapeHtml(tip)}">${escapeHtml(d.name)}${d.estimated ? ' <span class="tag tag-medium">Tahmini</span>' : ''}</div>
+        ${d.detail ? `<div class="sensor-detail">${escapeHtml(d.detail)}</div>` : ''}
+        <div class="sensor-value"><b>${num(temp, 0)} °C</b><small>${escapeHtml(d.source)}</small></div>
+        <div class="sensor-bar"><span style="width: ${width}%"></span></div>
+      </div>`;
+    }).join('')}</div>`;
+  }
+
   function lastUseLabel(ms) {
     if (!ms) return 'Bilinmiyor';
     const diff = Math.max(0, Date.now() - Number(ms));
@@ -838,7 +919,7 @@
     const thermal = (snap && snap.thermal) || [];
     const result = { all: thermal, cpu: [], gpu: [], disk: [], other: [] };
     thermal.forEach((t) => {
-      const kind = sensorKind(t.label);
+      const kind = (t && (t.kind === 'cpu' || t.kind === 'gpu' || t.kind === 'disk')) ? t.kind : sensorKind((t && (t.name || t.label)) || '');
       const val = Number(t.value);
       if (Number.isFinite(val)) result[kind].push({ ...t, value: val });
     });
@@ -1096,7 +1177,7 @@
           <div class="chart-box short" style="margin-top: 8px"><canvas id="chart-perf-gpu"></canvas></div>
         </article>
         <article class="card span-8">
-          <div class="card-head"><div><h3 class="card-title">${icon('thermometer')} Sıcaklık Sensörleri</h3><p class="card-sub">ACPI termal bölgeleri ve depolama güvenilirlik sayaçları</p></div></div>
+          <div class="card-head"><div><h3 class="card-title">${icon('thermometer')} Sıcaklık Sensörleri</h3><p class="card-sub">Bileşenlere göre anlık sıcaklıklar · işlemci, ekran kartı, depolama ve sistem</p></div></div>
           <div id="perf-thermal"></div>
         </article>
       </div>`;
@@ -1144,7 +1225,10 @@
     setText('perf-temp-val', cpuTempInfo ? String(Math.round(cpuTempInfo.value)) : '—');
     setText('perf-temp-src', cpuTempInfo ? `${cpuTempInfo.source}${cpuTempInfo.estimated ? ' · tahmini değer' : ' · sensör'}` : 'Sensör okunuyor');
     const tempBox = document.getElementById('perf-temp-box');
-    if (tempBox) tempBox.setAttribute('data-level', !cpuTempInfo ? 'none' : cpuTempInfo.value >= 85 ? 'crit' : cpuTempInfo.value >= 70 ? 'warn' : 'ok');
+    if (tempBox) {
+      tempBox.title = cpuTempInfo ? `${cpuTempInfo.name} · ${cpuTempInfo.source}` : '';
+      tempBox.setAttribute('data-level', !cpuTempInfo ? 'none' : cpuTempInfo.value >= 85 ? 'crit' : cpuTempInfo.value >= 70 ? 'warn' : 'ok');
+    }
     const meta = document.getElementById('perf-cpu-meta');
     if (meta) {
       meta.innerHTML = `
@@ -1188,16 +1272,7 @@
     const thermalBox = document.getElementById('perf-thermal');
     if (thermalBox) {
       const html = sensors.length
-        ? `<div class="sensor-grid">${sensors.map((t) => {
-            const temp = Number(t.value) || 0;
-            const width = clamp(((temp - 25) / 75) * 100, 3, 100);
-            const estimated = !!(t.estimated || /tahmini/i.test(String(t.label || '')) || /tahmin/i.test(String(t.source || '')));
-            return `<div class="sensor-tile">
-              <div class="sensor-label" title="${escapeHtml(t.label)}">${escapeHtml(t.label)}${estimated ? ' <span class="tag tag-medium">Tahmini</span>' : ''}</div>
-              <div class="sensor-value"><b>${num(temp, 0)} °C</b><small>${escapeHtml(t.source || 'Sensör')}</small></div>
-              <div class="sensor-bar"><span style="width: ${width}%"></span></div>
-            </div>`;
-          }).join('')}</div>`
+        ? renderSensorTiles(sensors)
         : `<div class="empty-state">
             <span class="empty-icon">${icon('thermometer')}</span>
             <b>Windows bu sistemde sıcaklık sensörü sunmuyor</b>
@@ -2096,13 +2171,21 @@
 
   function pickCpuTemp(sensors) {
     const list = (sensors || []).filter((t) => t && Number.isFinite(Number(t.value)) && Number(t.value) > -20 && Number(t.value) <= 150);
-    const cpuLike = (t) => t.kind === 'cpu' || /cpu|package|core|tctl|tdie|ryzen|intel|i[3579]|işlemci/i.test(String(t.label || ''));
+    const cpuLike = (t) => t.kind === 'cpu' || /cpu|package|core|tctl|tdie|ryzen|intel|i[3579]|işlemci|termal bölge/i.test(String(t.name || '') + ' ' + String(t.label || ''));
     const real = list.filter((t) => cpuLike(t) && !t.estimated);
     const pool = real.length ? real : list.filter((t) => cpuLike(t));
     const candidates = pool.length ? pool : list;
     if (!candidates.length) return null;
     const best = candidates.reduce((a, b) => (Number(b.value) > Number(a.value) ? b : a));
-    return { value: Number(best.value), label: best.label || 'CPU', source: best.source || 'Sensör', estimated: !!best.estimated };
+    const display = sensorDisplay(best);
+    return {
+      value: Number(best.value),
+      label: best.label || 'CPU',
+      name: display.name || best.label || 'İşlemci (CPU)',
+      detail: display.detail || '',
+      source: best.source || 'Sensör',
+      estimated: !!best.estimated
+    };
   }
 
   async function exportHardwareReport(mode) {
@@ -2148,7 +2231,7 @@
     const sensorList = [...(info.thermal || [])];
     physical.forEach((d) => {
       if (d.temperatureC != null && !sensorList.some((t) => String(t.label || '').includes(d.name))) {
-        sensorList.push({ label: `${d.name} (Disk)`, value: d.temperatureC, source: 'Storage Reliability' });
+        sensorList.push({ label: `${d.name} (Disk)`, value: d.temperatureC, source: 'Storage Reliability', kind: 'disk' });
       }
     });
 
@@ -2163,7 +2246,7 @@
 
     const liveTemp = pickCpuTemp(sensorList);
     const cpuSpecs = [
-      ['Anlık Sıcaklık', liveTemp ? `${num(liveTemp.value, 0)} °C · ${liveTemp.source}${liveTemp.estimated ? ' (tahmini)' : ''}` : 'Sensör yok'],
+      ['İşlemci Sıcaklığı (CPU)', liveTemp ? `${num(liveTemp.value, 0)} °C · ${liveTemp.source}${liveTemp.estimated ? ' (tahmini)' : ''}` : 'Sensör yok'],
       ['Çekirdek', `${cpu.cores ?? '—'} fiziksel`], ['İş Parçacığı', `${cpu.threads ?? '—'} mantıksal`],
       ['Maks. Hız', cpu.maxClockMhz ? `${fmtNum(cpu.maxClockMhz)} MHz` : '—'], ['Anlık Hız', cpu.currentClockMhz ? `${fmtNum(cpu.currentClockMhz)} MHz` : (snapCpu.freqMhz ? `${fmtNum(snapCpu.freqMhz)} MHz` : '—')],
       ['Soket', cpu.socket || '—'], ['L2 Önbellek', cpu.l2CacheMb ? `${num(cpu.l2CacheMb, 1)} MB` : '—'],
@@ -2243,11 +2326,7 @@
       </div>`).join('') : `<div class="empty-state small"><b>Ağ bağdaştırıcısı bulunamadı</b></div>`;
 
     const sensorsHtml = sensorList.length
-      ? `<div class="sensor-grid">${sensorList.map((t) => {
-          const temp = Number(t.value) || 0;
-          const width = clamp(((temp - 25) / 75) * 100, 3, 100);
-          return `<div class="sensor-tile"><div class="sensor-label" title="${escapeHtml(t.label)}">${escapeHtml(t.label)}</div><div class="sensor-value"><b>${num(temp, 0)} °C</b><small>${escapeHtml(t.source || 'Sensör')}</small></div><div class="sensor-bar"><span style="width:${width}%"></span></div></div>`;
-        }).join('')}</div>`
+      ? renderSensorTiles(sensorList)
       : `<div class="empty-state hw-empty"><span class="empty-icon">${icon('thermometer')}</span><b>Sıcaklık sensörü bulunamadı</b><p>Windows bu sistemde ACPI termal bölgesi veya depolama sıcaklığı sunmuyor. Sensör desteği anakart ve sürücüye bağlıdır.</p></div>`;
 
     page.innerHTML = `
@@ -2305,7 +2384,7 @@
           ${adaptersHtml}
         </article>
         <article class="card hw-card span-4">
-          <div class="hw-title"><span class="hw-title-icon">${icon('thermometer')}</span><div><h3>Sıcaklık Sensörleri</h3><small>ACPI WMI ve depolama güvenilirlik sayaçları</small></div></div>
+          <div class="hw-title"><span class="hw-title-icon">${icon('thermometer')}</span><div><h3>Sıcaklık Sensörleri</h3><small>Bileşenlere göre sıcaklıklar · ACPI WMI, sensör ve depolama sayaçları</small></div></div>
           ${sensorsHtml}
         </article>
       </div>`;
@@ -2600,12 +2679,13 @@
     };
     const sensors = getSensorSummary(snap);
     sensors.all.forEach((tm) => {
-      const kind = sensorKind(tm.label);
+      const kind = (tm.kind === 'cpu' || tm.kind === 'gpu' || tm.kind === 'disk') ? tm.kind : sensorKind(tm.name || tm.label);
       const limit = kind === 'cpu' ? Number(t.cpuTemp) : kind === 'gpu' ? Number(t.gpuTemp) : kind === 'disk' ? Number(t.diskTemp) : null;
       if (!limit) return;
       const val = Number(tm.value);
       if (val >= limit) {
-        push(`temp:${kind}:${tm.label}`, 'temperature', `${tm.label}: ${num(val, 0)} °C`, `Sıcaklık uyarı eşiği ${limit} °C aşıldı (${num(val, 1)} °C).`, val, limit, val >= limit + 6);
+        const displayName = tm.name || sensorDisplay(tm).name || tm.label;
+        push(`temp:${kind}:${tm.label}`, 'temperature', `${displayName}: ${num(val, 0)} °C`, `Sıcaklık uyarı eşiği ${limit} °C aşıldı (${num(val, 1)} °C).`, val, limit, val >= limit + 6);
       }
     });
     const cpuP = Number((snap.cpu || {}).percent) || 0;

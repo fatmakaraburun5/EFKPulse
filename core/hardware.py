@@ -395,7 +395,12 @@ def format_hardware_report(info: dict[str, Any]) -> str:
         lines.append("  Sıcaklık sensörü okunamadı.")
     for sensor in thermal:
         estimated = " (tahmini)" if sensor.get("estimated") else ""
-        lines.append(f"  {sensor.get('label', '—')}: {sensor.get('value', '—')} °C — {sensor.get('source', '—')}{estimated}")
+        raw_label = str(sensor.get("label") or "").strip()
+        display = str(sensor.get("name") or raw_label or "—").strip()
+        raw_part = f" [{raw_label}]" if raw_label and raw_label != display else ""
+        lines.append(
+            f"  {display}{raw_part}: {sensor.get('value', '—')} °C — {sensor.get('source', '—')}{estimated}"
+        )
     return "\n".join(lines) + "\n"
 
 
