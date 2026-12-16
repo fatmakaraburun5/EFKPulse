@@ -96,7 +96,7 @@ try:  # Benchmark motoru ayrı modül; yoksa uygulama diğer özelliklerle çal�
 except Exception:  # pragma: no cover
     BenchmarkService = None  # type: ignore[assignment]
 from core.cleaner import SafeCleaner  # noqa: E402
-from core.hardware import HardwareInfo  # noqa: E402
+from core.hardware import HardwareInfo, copy_text_to_clipboard, format_hardware_report  # noqa: E402
 from core.logo import LogoResolver  # noqa: E402
 from core.maintenance import browser_cache_breakdown, flush_dns as _flush_dns, renew_network as _renew_network  # noqa: E402
 from core.monitor import SystemMonitor  # noqa: E402
@@ -129,6 +129,7 @@ API_METHODS = {
     "scan_cleaner",
     "clean_files",
     "get_hardware_info",
+    "export_hardware_report",
     "get_settings",
     "update_settings",
     "get_browser_windows",
@@ -1233,6 +1234,24 @@ class EFKPulseApi:
             return self._error(exc, "Masaüstü bildirimi gönderilemedi")
 
     # --------------------------------------------------------------- donanım
+    def export_hardware_report(self, mode: Any = "file") -> dict[str, Any]:
+        try:
+            info = self.hardware.get()
+            text = format_hardware_report(info)
+            if str(mode).lower() == "clipboard":
+                copied = copy_text_to_clipboard(text)
+                return {
+                    "ok": copied, "copied": copied,
+                    "message": "Donanım raporu panoya kopyalandı." if copied else "Donanım raporu panoya kopyalanamadı.",
+                }
+            out_dir = DATA_DIR / "reports"
+            out_dir.mkdir(parents=True, exist_ok=True)
+            path = out_dir / f"donanim_raporu_{time.strftime('%Y%m%d_%H%M%S')}.txt"
+            path.write_text(text, encoding="utf-8")
+            return {"ok": True, "path": str(path), "message": f"Donanım raporu kaydedildi: {path}"}
+        except Exception as exc:
+            return self._error(exc, "Donanım raporu oluşturulamadı")
+
     def get_hardware_info(self, force: Any = False) -> dict[str, Any]:
         try:
             info = self.hardware.get(force=bool(force))

@@ -1455,3 +1455,11 @@ img { max-width: 100%; }
 .overlay-opacity-control input[type="range"] { width: 180px; }
 .overlay-opacity-control output { min-width: 44px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .overlay-opacity-presets { display: flex; gap: 6px; flex-wrap: wrap; }
+
+/* Performans: belirgin CPU sıcaklığı */
+.perf-temp-box { display: flex; flex-direction: column; gap: 2px; min-width: 170px; padding: 10px 14px; border-radius: 14px; border: 1px solid var(--border); background: var(--surface-2); }
+.perf-temp-box .perf-temp-label { font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-muted); }
+.perf-temp-box .perf-temp-big { font-size: 46px; }
+.perf-temp-box small { font-size: 11px; color: var(--text-muted); }
+.perf-temp-box[data-level="warn"] { border-color: #f5c87e; }
+.perf-temp-box[data-level="crit"] { border-color: #ef8b8b; }

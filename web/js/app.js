@@ -1047,6 +1047,11 @@
           </div>
           <div class="perf-cpu-top">
             <div class="big-metric"><span id="perf-cpu-val">—</span><em>%</em></div>
+            <div class="perf-temp-box" id="perf-temp-box" data-level="none">
+              <span class="perf-temp-label">İşlemci Sıcaklığı</span>
+              <div class="big-metric perf-temp-big"><span id="perf-temp-val">—</span><em>°C</em></div>
+              <small id="perf-temp-src">Sensör okunuyor</small>
+            </div>
             <div class="perf-meta" id="perf-cpu-meta"></div>
           </div>
           <div class="chart-box"><canvas id="chart-perf-cpu"></canvas></div>
@@ -1135,6 +1140,11 @@
     setText('perf-cpu-val', num(cpu.percent, 1));
     setText('perf-cpu-legend', `%${num(cpu.percent, 1)}`);
     setText('perf-cpu-sub', `${shortCpuName(cpu.name)} · ${cpu.threads || '—'} mantıksal işlemci`);
+    const cpuTempInfo = pickCpuTemp(snap.thermal);
+    setText('perf-temp-val', cpuTempInfo ? String(Math.round(cpuTempInfo.value)) : '—');
+    setText('perf-temp-src', cpuTempInfo ? `${cpuTempInfo.source}${cpuTempInfo.estimated ? ' · tahmini değer' : ' · sensör'}` : 'Sensör okunuyor');
+    const tempBox = document.getElementById('perf-temp-box');
+    if (tempBox) tempBox.setAttribute('data-level', !cpuTempInfo ? 'none' : cpuTempInfo.value >= 85 ? 'crit' : cpuTempInfo.value >= 70 ? 'warn' : 'ok');
     const meta = document.getElementById('perf-cpu-meta');
     if (meta) {
       meta.innerHTML = `
@@ -2084,6 +2094,27 @@
     }
   }
 
+  function pickCpuTemp(sensors) {
+    const list = (sensors || []).filter((t) => t && Number.isFinite(Number(t.value)) && Number(t.value) > -20 && Number(t.value) <= 150);
+    const cpuLike = (t) => t.kind === 'cpu' || /cpu|package|core|tctl|tdie|ryzen|intel|i[3579]|işlemci/i.test(String(t.label || ''));
+    const real = list.filter((t) => cpuLike(t) && !t.estimated);
+    const pool = real.length ? real : list.filter((t) => cpuLike(t));
+    const candidates = pool.length ? pool : list;
+    if (!candidates.length) return null;
+    const best = candidates.reduce((a, b) => (Number(b.value) > Number(a.value) ? b : a));
+    return { value: Number(best.value), label: best.label || 'CPU', source: best.source || 'Sensör', estimated: !!best.estimated };
+  }
+
+  async function exportHardwareReport(mode) {
+    try {
+      const res = await apiCall('export_hardware_report', [mode]);
+      if (!res || res.ok === false) throw new Error((res && res.error) || 'Donanım raporu oluşturulamadı.');
+      toast(res.message || 'Donanım raporu hazır.', { type: 'success', title: 'Donanım Raporu', duration: 3800 });
+    } catch (err) {
+      toast(err.message || 'Donanım raporu oluşturulamadı.', { type: 'error', title: 'Donanım Raporu', duration: 4400 });
+    }
+  }
+
   function renderHardwarePage() {
     const page = document.getElementById('page-hardware');
     if (!page) return;
@@ -2130,7 +2161,9 @@
       `<span class="tag">${icon('clock')} ${fmtTime(info.generatedAt)}</span>`
     ].join('');
 
+    const liveTemp = pickCpuTemp(sensorList);
     const cpuSpecs = [
+      ['Anlık Sıcaklık', liveTemp ? `${num(liveTemp.value, 0)} °C · ${liveTemp.source}${liveTemp.estimated ? ' (tahmini)' : ''}` : 'Sensör yok'],
       ['Çekirdek', `${cpu.cores ?? '—'} fiziksel`], ['İş Parçacığı', `${cpu.threads ?? '—'} mantıksal`],
       ['Maks. Hız', cpu.maxClockMhz ? `${fmtNum(cpu.maxClockMhz)} MHz` : '—'], ['Anlık Hız', cpu.currentClockMhz ? `${fmtNum(cpu.currentClockMhz)} MHz` : (snapCpu.freqMhz ? `${fmtNum(snapCpu.freqMhz)} MHz` : '—')],
       ['Soket', cpu.socket || '—'], ['L2 Önbellek', cpu.l2CacheMb ? `${num(cpu.l2CacheMb, 1)} MB` : '—'],
@@ -2149,6 +2182,7 @@
       const live = i === 0 ? snapGpu : null;
       const liveUsage = live && live.usage !== null && live.usage !== undefined ? live.usage : null;
       const specGpu = [
+        ['Saat', g.clockMhz ? `${fmtNum(g.clockMhz)} MHz` : '—'], ['Sıcaklık', g.temperatureC != null ? `${num(g.temperatureC, 0)} °C` : '—'],
         ['VRAM', g.vramTotalBytes ? fmtBytes(g.vramTotalBytes) : '—'], ['Sürücü', g.driverVersion || '—'],
         ['Çözünürlük', g.resolution || '—'], ['Yenileme', g.refreshRate ? `${g.refreshRate} Hz` : '—'], ['İşlemci', g.processor || '—']
       ].map(([k, v]) => `<div class="spec"><span>${escapeHtml(k)}</span><b title="${escapeHtml(v)}">${escapeHtml(v)}</b></div>`).join('');
@@ -2235,7 +2269,9 @@
         </div>
         <div class="hw-hero-tags">
           ${heroTags}
-          <button class="btn btn-ghost btn-sm" type="button" id="hw-refresh" style="margin-left: auto" ${State.hardwareBusy ? 'disabled' : ''}>${State.hardwareBusy ? '<span class="spinner"></span> Taranıyor…' : `${icon('refresh')} Yenile`}</button>
+          <button class="btn btn-ghost btn-sm" type="button" id="hw-refresh" style="margin-left: auto" ${State.hardwareBusy ? 'disabled' : ''}>${State.hardwareBusy ? '<span class="spinner"></span> Taranıyor…' : `${icon('refresh')} Tüm Donanımı Yeniden Tara`}</button>
+          <button class="btn btn-ghost btn-sm" type="button" id="hw-copy-report">${icon('file-text')} Raporu Kopyala</button>
+          <button class="btn btn-ghost btn-sm" type="button" id="hw-export-report">${icon('download')} Raporu Dışa Aktar</button>
         </div>
       </section>
       <div class="hw-grid">
@@ -2276,6 +2312,10 @@
 
     const refreshBtn = document.getElementById('hw-refresh');
     if (refreshBtn) refreshBtn.addEventListener('click', () => loadHardware(true));
+    const copyReportBtn = document.getElementById('hw-copy-report');
+    if (copyReportBtn) copyReportBtn.addEventListener('click', () => exportHardwareReport('clipboard'));
+    const exportReportBtn = document.getElementById('hw-export-report');
+    if (exportReportBtn) exportReportBtn.addEventListener('click', () => exportHardwareReport('file'));
   }
 
   // =========================================================================== AYARLAR & HAKKINDA
