@@ -60,115 +60,67 @@
     if (el && el.className !== className) el.className = className;
   }
 
-  function metricCard(key, label, iconName, unit, foot) {
-    return `<div class="card st-metric ${key}">
-      <div class="st-metric-icon">${icon(iconName)}</div>
-      <div class="st-metric-label">${escapeHtml(label)}</div>
-      <div class="st-metric-value" id="st-metric-${key}">—</div>
-      <div class="st-metric-unit">${escapeHtml(unit)}</div>
-      <div class="st-metric-foot">${escapeHtml(foot)}</div>
-    </div>`;
-  }
-
   function ensureBuilt() {
     const page = pageEl();
     if (!page) return false;
     if (S.built) return true;
     page.innerHTML = `
-      <div class="st-hero card">
-        <div>
+      <div class="st-top card">
+        <div class="st-top-title">
           <span class="st-free-badge">FREE</span>
           <h2 class="card-title">${icon('wifi')} Ağ / Speedtest</h2>
-          <p class="card-sub">Bağlantını saniyeler içinde ölç — indirme, yükleme ve ping.</p>
+          <p class="card-sub">Hızını ve bağlı olduğun interneti tek bakışta gör.</p>
+        </div>
+        <div class="st-top-actions">
+          <span class="st-dot" id="st-live-dot"></span>
+          <span class="st-pill idle" id="st-status-pill">Hazır</span>
+          <button class="btn btn-primary" type="button" id="st-start-btn" data-action="start">${icon('play')} Speedtest'i Başlat</button>
         </div>
       </div>
 
       <div class="st-grid">
-        ${metricCard('down', 'İndirme', 'download', 'Mbps', 'Son hız ölçümü')}
-        ${metricCard('up', 'Yükleme', 'upload', 'Mbps', 'Son hız ölçümü')}
-        ${metricCard('ping', 'Ping', 'activity', 'ms', 'Son hız ölçümü')}
-      </div>
-
-      <div class="st-live card">
-        <div class="card-head">
-          <div>
-            <h3 class="card-title">${icon('gauge')} Anlık Bağlantı</h3>
-            <p class="card-sub">Ağ arayüzü üzerinden canlı trafik okuması.</p>
+        <div class="card st-metric down">
+          <div class="st-metric-head">${icon('download')}<span>İndirme</span></div>
+          <div class="st-metric-value" id="st-metric-down">—</div>
+          <div class="st-metric-unit">Mbps</div>
+          <div class="st-metric-live">Şu an: <b id="st-live-down">—</b></div>
+        </div>
+        <div class="card st-metric up">
+          <div class="st-metric-head">${icon('upload')}<span>Yükleme</span></div>
+          <div class="st-metric-value" id="st-metric-up">—</div>
+          <div class="st-metric-unit">Mbps</div>
+          <div class="st-metric-live">Şu an: <b id="st-live-up">—</b></div>
+        </div>
+        <div class="card st-metric ping">
+          <div class="st-metric-head">${icon('activity')}<span>Ping</span></div>
+          <div class="st-metric-value" id="st-metric-ping">—</div>
+          <div class="st-metric-unit">ms</div>
+          <div class="st-metric-live">Şu an: <b id="st-live-ping">—</b></div>
+        </div>
+        <div class="card st-connection">
+          <div class="st-conn-head">
+            <span class="st-conn-label">${icon('globe')} Bağlı olduğun internet</span>
+            <button class="st-ip-refresh" type="button" id="st-ip-refresh-btn" title="Çıkış bilgilerini yenile">${icon('refresh')}</button>
           </div>
-          <span class="st-dot" id="st-live-dot"></span>
-        </div>
-        <div class="st-live-stats">
-          <div class="st-live-stat"><span>Şu an indirme</span><b id="st-live-down">—</b></div>
-          <div class="st-live-stat"><span>Şu an yükleme</span><b id="st-live-up">—</b></div>
-          <div class="st-live-stat"><span>Gecikme</span><b id="st-live-ping">—</b></div>
-        </div>
-        <div class="st-live-meta" id="st-live-meta">Bağlantı bilgisi alınamadı.</div>
-      </div>
-
-      <div class="st-connection card">
-        <div class="card-head">
-          <div>
-            <h3 class="card-title">${icon('globe')} Çıkış Bağlantısı</h3>
-            <p class="card-sub">İnternet sağlayıcın ve dış IP adresin.</p>
-          </div>
-          <button class="st-ip-refresh" type="button" id="st-ip-refresh-btn" title="Çıkış bilgilerini yenile">${icon('refresh')} Yenile</button>
-        </div>
-        <div class="st-info-row">
-          <span class="st-info-label">Sağlayıcı</span>
-          <span class="st-info-value"><span class="st-isp-badge" id="st-isp">Alınıyor…</span><small id="st-isp-raw"></small></span>
-        </div>
-        <div class="st-info-row">
-          <span class="st-info-label">Çıkış IP</span>
-          <strong class="st-info-value mono" id="st-public-ip">Alınıyor…</strong>
-        </div>
-        <div class="st-info-row">
-          <span class="st-info-label">Konum / ASN</span>
-          <span class="st-info-value" id="st-ip-location">—</span>
-        </div>
-        <div class="st-info-foot" id="st-ip-status">Çıkış bilgileri alınıyor…</div>
-      </div>
-
-      <div class="st-actions card">
-        <div class="card-head">
-          <div>
-            <h3 class="card-title">${icon('zap')} Hız Ölçümü</h3>
-            <p class="card-sub">Gerçek indirme, yükleme ve gecikme değerlerini ölçer.</p>
-          </div>
-          <span class="st-pill idle" id="st-status-pill">Hazır</span>
-        </div>
-        <div class="st-action-row">
-          <button class="btn primary" type="button" id="st-start-btn" data-action="start">${icon('play')} Speedtest'i Başlat</button>
-          <span class="st-hint">Ölçüm arka planda çalışır; sayfadan ayrılsan bile sonuçlanır.</span>
+          <div class="st-isp-line"><span class="st-isp-badge" id="st-isp">Alınıyor…</span><span class="st-isp-raw" id="st-isp-raw"></span></div>
+          <div class="st-conn-ip"><span>Çıkış IP</span><strong class="mono" id="st-public-ip">Alınıyor…</strong></div>
+          <div class="st-conn-meta"><span id="st-ip-location">—</span><span id="st-ip-status">Alınıyor…</span></div>
         </div>
       </div>
 
-      <div class="st-result card">
-        <div class="card-head">
-          <div>
-            <h3 class="card-title">${icon('chart')} Ölçüm Sonucu</h3>
-            <p class="card-sub" id="st-result-summary">Henüz ölçüm yapılmadı.</p>
-          </div>
-        </div>
-        <div class="st-result-grid" id="st-result-grid">
-          <div><span class="st-result-label">İndirme</span><strong id="st-res-download">—</strong></div>
-          <div><span class="st-result-label">Yükleme</span><strong id="st-res-upload">—</strong></div>
-          <div><span class="st-result-label">Ping</span><strong id="st-res-ping">—</strong></div>
-        </div>
-        <div class="st-result-detail" id="st-result-detail">Ölçüm yapıldığında detaylar burada görünür.</div>
+      <div class="st-strip card">
+        <span id="st-result-summary">Henüz ölçüm yapılmadı.</span>
+        <i></i>
+        <span id="st-result-detail">Ölçüm yapıldığında detaylar burada görünür.</span>
+        <i></i>
+        <span id="st-live-meta">Bağlantı bilgisi alınamadı.</span>
       </div>
 
       <div class="st-history card">
-        <div class="card-head">
-          <div>
-            <h3 class="card-title">${icon('clock')} Son Ölçümler</h3>
-            <p class="card-sub">Kaydedilen son speedtest sonuçları.</p>
-          </div>
-        </div>
+        <div class="st-history-head"><span>${icon('clock')} Son ölçümler</span><small>Ölçüm arka planda sürer; sayfadan ayrılsan bile tamamlanır.</small></div>
         <div class="st-history-empty" id="st-history-empty">Henüz kaydedilmiş ölçüm yok.</div>
         <div class="st-history-list" id="st-history-list"></div>
       </div>
-
-      <p class="st-note">Ölçümler public test sunucuları üzerinden yapılır; sonuçlar bağlantı kalitesine göre değişebilir.</p>
     `;
     S.built = true;
     bindPageEvents();
