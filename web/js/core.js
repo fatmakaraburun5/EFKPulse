@@ -211,7 +211,8 @@
     get_overlay_snapshot: [],
     get_network_status: [],
     start_speedtest: [],
-    get_speedtest_result: []
+    get_speedtest_result: [],
+    refresh_public_ip_info: []
   };
 
   const Bridge = {

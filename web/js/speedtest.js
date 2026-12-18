@@ -84,9 +84,9 @@
       </div>
 
       <div class="st-grid">
-        ${metricCard('down', 'İndirme', 'download', 'Mbps', 'Anlık trafik')}
-        ${metricCard('up', 'Yükleme', 'upload', 'Mbps', 'Anlık trafik')}
-        ${metricCard('ping', 'Ping', 'activity', 'ms', 'Son ölçüm')}
+        ${metricCard('down', 'İndirme', 'download', 'Mbps', 'Son hız ölçümü')}
+        ${metricCard('up', 'Yükleme', 'upload', 'Mbps', 'Son hız ölçümü')}
+        ${metricCard('ping', 'Ping', 'activity', 'ms', 'Son hız ölçümü')}
       </div>
 
       <div class="st-live card">
@@ -97,7 +97,35 @@
           </div>
           <span class="st-dot" id="st-live-dot"></span>
         </div>
+        <div class="st-live-stats">
+          <div class="st-live-stat"><span>Şu an indirme</span><b id="st-live-down">—</b></div>
+          <div class="st-live-stat"><span>Şu an yükleme</span><b id="st-live-up">—</b></div>
+          <div class="st-live-stat"><span>Gecikme</span><b id="st-live-ping">—</b></div>
+        </div>
         <div class="st-live-meta" id="st-live-meta">Bağlantı bilgisi alınamadı.</div>
+      </div>
+
+      <div class="st-connection card">
+        <div class="card-head">
+          <div>
+            <h3 class="card-title">${icon('globe')} Çıkış Bağlantısı</h3>
+            <p class="card-sub">İnternet sağlayıcın ve dış IP adresin.</p>
+          </div>
+          <button class="st-ip-refresh" type="button" id="st-ip-refresh-btn" title="Çıkış bilgilerini yenile">${icon('refresh')} Yenile</button>
+        </div>
+        <div class="st-info-row">
+          <span class="st-info-label">Sağlayıcı</span>
+          <span class="st-info-value"><span class="st-isp-badge" id="st-isp">Alınıyor…</span><small id="st-isp-raw"></small></span>
+        </div>
+        <div class="st-info-row">
+          <span class="st-info-label">Çıkış IP</span>
+          <strong class="st-info-value mono" id="st-public-ip">Alınıyor…</strong>
+        </div>
+        <div class="st-info-row">
+          <span class="st-info-label">Konum / ASN</span>
+          <span class="st-info-value" id="st-ip-location">—</span>
+        </div>
+        <div class="st-info-foot" id="st-ip-status">Çıkış bilgileri alınıyor…</div>
       </div>
 
       <div class="st-actions card">
@@ -152,10 +180,17 @@
     if (!page || page.dataset.bound === '1') return;
     page.dataset.bound = '1';
     page.addEventListener('click', (ev) => {
-      const btn = ev.target.closest('#st-start-btn');
-      if (!btn) return;
-      ev.preventDefault();
-      startTest();
+      const startBtn = ev.target.closest('#st-start-btn');
+      if (startBtn) {
+        ev.preventDefault();
+        startTest();
+        return;
+      }
+      const ipBtn = ev.target.closest('#st-ip-refresh-btn');
+      if (ipBtn) {
+        ev.preventDefault();
+        refreshIp();
+      }
     });
   }
 
@@ -171,19 +206,28 @@
   function render() {
     if (!S.built) return;
     const live = S.live || {};
+    const result = S.result && typeof S.result === 'object' ? S.result : {};
     const down = num(live.downloadMbps);
     const up = num(live.uploadMbps);
     const livePing = num(live.pingMs);
+    const measuredDown = num(result.downloadMbps);
+    const measuredUp = num(result.uploadMbps);
+    const measuredPing = num(result.pingMs);
 
-    setText('st-metric-down', down === null ? '—' : nf1.format(down));
-    setText('st-metric-up', up === null ? '—' : nf1.format(up));
-    setText('st-metric-ping', livePing === null ? '—' : nf0.format(livePing));
+    // Üst kartlar son hız ölçümünü gösterir; ölçüm yoksa anlık trafiğe düşer.
+    setText('st-metric-down', (measuredDown ?? down) === null ? '—' : nf1.format(measuredDown ?? down));
+    setText('st-metric-up', (measuredUp ?? up) === null ? '—' : nf1.format(measuredUp ?? up));
+    setText('st-metric-ping', (measuredPing ?? livePing) === null ? '—' : nf0.format(measuredPing ?? livePing));
+
+    // "Anlık Bağlantı" kartı: şu anki trafik ve gecikme.
+    setText('st-live-down', fmtRate(down, 'Mbps'));
+    setText('st-live-up', fmtRate(up, 'Mbps'));
+    setText('st-live-ping', fmtPing(livePing));
 
     const iface = String(live.interface || '');
     const localIp = String(live.localIp || '');
     let meta = 'Bağlantı bilgisi alınamadı.';
-    if (iface || localIp) meta = [iface ? `Arayüz: ${iface}` : '', localIp ? `IP: ${localIp}` : ''].filter(Boolean).join(' · ');
-    if (down !== null || up !== null) meta += ` · Anlık: ↓ ${fmtRate(down, 'Mbps')} / ↑ ${fmtRate(up, 'Mbps')}`;
+    if (iface || localIp) meta = [iface ? `Arayüz: ${iface}` : '', localIp ? `Yerel IP: ${localIp}` : ''].filter(Boolean).join(' · ');
     setText('st-live-meta', meta);
 
     const online = down !== null || up !== null || livePing !== null;
@@ -192,7 +236,23 @@
     setClass('st-status-pill', info.cls);
     setClass('st-live-dot', `st-dot ${online ? 'ok' : info.dot}`);
 
-    const result = S.result && typeof S.result === 'object' ? S.result : {};
+    // Çıkış bağlantısı: dış IP ve internet sağlayıcısı.
+    const ipStatus = String(live.ipStatus || 'loading');
+    const isp = String(live.isp || 'Bilinmiyor');
+    setText('st-isp', ipStatus === 'loading' ? 'Alınıyor…' : isp);
+    const ispRaw = String(live.ispRaw || '');
+    setText('st-isp-raw', ispRaw && ispRaw.toLowerCase() !== isp.toLowerCase() ? ispRaw : '');
+    setText('st-public-ip', live.publicIp || (ipStatus === 'error' ? 'Alınamadı' : 'Alınıyor…'));
+    let location = [live.city, live.country].filter(Boolean).join(', ');
+    if (live.asn) location += (location ? ' · ' : '') + 'AS' + live.asn;
+    setText('st-ip-location', location || '—');
+    const ipStatusText = ipStatus === 'ok'
+      ? 'Çıkış bilgileri güncel.'
+      : ipStatus === 'error'
+        ? 'Çıkış bilgisi alınamadı; “Yenile” ile tekrar dene.'
+        : 'Çıkış bilgileri alınıyor…';
+    setText('st-ip-status', ipStatusText);
+
     setText('st-result-summary', S.message || 'Henüz ölçüm yapılmadı.');
     setText('st-res-download', fmtRate(result.downloadMbps, 'Mbps'));
     setText('st-res-upload', fmtRate(result.uploadMbps, 'Mbps'));
@@ -306,6 +366,31 @@
     }
   }
 
+  async function refreshIp() {
+    try {
+      const info = await apiCall('refresh_public_ip_info');
+      if (S.live && typeof S.live === 'object') {
+        Object.assign(S.live, {
+          publicIp: info.ip || '',
+          isp: info.isp || 'Bilinmiyor',
+          ispRaw: info.ispRaw || '',
+          asn: info.asn || '',
+          city: info.city || '',
+          country: info.country || '',
+          ipStatus: info.ok ? 'ok' : 'error',
+          ipError: info.error || ''
+        });
+      }
+      render();
+      toast(info.ok ? 'Çıkış bilgileri güncellendi.' : 'Çıkış bilgisi alınamadı.', { type: info.ok ? 'success' : 'error' });
+    } catch (err) {
+      const message = err && err.message ? err.message : 'Çıkış bilgileri yenilenemedi.';
+      if (S.live) S.live.ipStatus = 'error';
+      render();
+      warnOnce(message);
+    }
+  }
+
   function clearPolling() {
     if (S.pollTimer !== null) {
       clearInterval(S.pollTimer);
@@ -349,6 +434,7 @@
     refresh,
     destroy,
     startTest,
+    refreshIp,
     getState: () => S
   };
 })();

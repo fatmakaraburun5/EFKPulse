@@ -7,7 +7,9 @@ bir durum mesajı döndürülür.
 """
 from __future__ import annotations
 
+import json
 import os
+import re
 import socket
 import threading
 import time
@@ -33,6 +35,60 @@ CHUNK_SIZE = 65536
 UPLOAD_BYTES = 1024 * 1024
 SAMPLE_INTERVAL = 1.0
 HISTORY_LIMIT = 8
+
+# Çıkış IP'si ve internet sağlayıcısı için genel servisler (sırayla denenir).
+IP_INFO_ENDPOINTS: tuple[str, ...] = (
+    "https://ipinfo.io/json",
+    "https://ipwho.is/",
+)
+IP_INFO_TTL = 300.0  # saniye
+
+# ASN / org metinlerini kullanıcı dostu Türkçe sağlayıcı adlarına eşler.
+ISP_ALIASES: tuple[tuple[str, str], ...] = (
+    ("turk telekom", "Türk Telekom"),
+    ("türk telekom", "Türk Telekom"),
+    ("turktelekom", "Türk Telekom"),
+    ("ttnet", "Türk Telekom"),
+    ("turksat", "Turksat"),
+    ("türksat", "Turksat"),
+    ("uydu-net", "Turksat"),
+    ("uydu net", "Turksat"),
+    ("turk net", "TurkNet"),
+    ("türk net", "TurkNet"),
+    ("turknet", "TurkNet"),
+    ("superonline", "Turkcell Superonline"),
+    ("turkcell", "Turkcell"),
+    ("vodafone", "Vodafone"),
+    ("cloudflare", "Bulut / VPN"),
+    ("amazon", "Bulut / VPN"),
+    ("microsoft", "Bulut / VPN"),
+    ("google", "Bulut / VPN"),
+    ("digitalocean", "Bulut / VPN"),
+    ("hetzner", "Bulut / VPN"),
+    ("ovh", "Bulut / VPN"),
+)
+COUNTRY_NAMES: dict[str, str] = {
+    "TR": "Türkiye", "US": "ABD", "DE": "Almanya", "GB": "Birleşik Krallık",
+    "NL": "Hollanda", "FR": "Fransa", "IT": "İtalya", "RU": "Rusya",
+}
+
+
+def normalize_isp(raw: Any) -> str:
+    """Ham ASN/organizasyon metninden okunur sağlayıcı adı üretir."""
+    text = str(raw or "").strip()
+    if not text:
+        return "Bilinmiyor"
+    lowered = text.lower()
+    for needle, friendly in ISP_ALIASES:
+        if needle in lowered:
+            return friendly
+    cleaned = re.sub(r"^AS\d+\s+", "", text, flags=re.IGNORECASE).strip()
+    return (cleaned[:70] or "Bilinmiyor")
+
+
+def _country_name(code: Any) -> str:
+    key = str(code or "").strip().upper()
+    return COUNTRY_NAMES.get(key, key)
 
 
 def _safe_float(value: Any) -> float | None:
@@ -72,6 +128,12 @@ class NetworkManager:
         self._download_mbps: float | None = None
         self._upload_mbps: float | None = None
         self._sampler_started = False
+        self._ip_sampler_started = False
+        self._ip_info: dict[str, Any] = {
+            "ok": False, "ip": "", "isp": "Bilinmiyor", "ispRaw": "", "asn": "",
+            "city": "", "country": "", "source": "", "error": "", "fetchedAt": 0,
+        }
+        self._ip_info_at = 0.0
         self._state: dict[str, Any] = {
             "running": False,
             "status": "idle",  # idle | running | ok | error
@@ -100,6 +162,84 @@ class NetworkManager:
 
         thread = threading.Thread(target=loop, name="efkpulse-net-sampler", daemon=True)
         thread.start()
+        self._start_ip_sampler()
+
+    def _start_ip_sampler(self) -> None:
+        with self._lock:
+            if self._ip_sampler_started:
+                return
+            self._ip_sampler_started = True
+
+        def loop() -> None:
+            while True:
+                self.refresh_public_ip()
+                time.sleep(IP_INFO_TTL)
+
+        thread = threading.Thread(target=loop, name="efkpulse-ip-sampler", daemon=True)
+        thread.start()
+
+    def refresh_public_ip(self) -> dict[str, Any]:
+        """Çıkış IP'sini ve sağlayıcıyı yeniler; hata olursa boş bilgi döner."""
+        info = self._fetch_ip_info()
+        with self._lock:
+            self._ip_info = info
+            self._ip_info_at = time.monotonic()
+        return dict(info)
+
+    def _fetch_ip_info(self) -> dict[str, Any]:
+        errors: list[str] = []
+        fallback_ip = ""
+        for url in IP_INFO_ENDPOINTS:
+            try:
+                request = urllib.request.Request(
+                    url,
+                    headers={"User-Agent": "EFKPulse/1.0 (+network)", "Accept": "application/json"},
+                )
+                with urllib.request.urlopen(request, timeout=4.0) as response:
+                    data = json.loads(response.read(20000).decode("utf-8", "replace"))
+                if not isinstance(data, dict):
+                    raise ValueError("geçersiz yanıt")
+                ip = str(data.get("ip") or "").strip()
+                if not ip:
+                    raise ValueError("IP bilgisi boş")
+                fallback_ip = ip
+                connection = data.get("connection") if isinstance(data.get("connection"), dict) else {}
+                org = data.get("org") or data.get("isp") or connection.get("isp") or connection.get("org") or ""
+                asn = ""
+                if isinstance(org, str):
+                    match = re.match(r"\s*AS(\d+)\s+(.*)", org, flags=re.IGNORECASE)
+                    if match:
+                        asn, org = match.group(1), match.group(2)
+                if not asn:
+                    asn = str(connection.get("asn") or data.get("asn") or "")
+                city = str(data.get("city") or "").strip()[:40]
+                country = _country_name(data.get("country") or data.get("country_code"))
+                return {
+                    "ok": True,
+                    "ip": ip,
+                    "isp": normalize_isp(org),
+                    "ispRaw": str(org).strip()[:120],
+                    "asn": str(asn).strip()[:20],
+                    "city": city,
+                    "country": country,
+                    "source": url,
+                    "error": "",
+                    "fetchedAt": int(time.time() * 1000),
+                }
+            except Exception as exc:
+                errors.append(f"{url}: {exc}")
+        return {
+            "ok": False,
+            "ip": fallback_ip,
+            "isp": "Bilinmiyor",
+            "ispRaw": "",
+            "asn": "",
+            "city": "",
+            "country": "",
+            "source": "",
+            "error": "; ".join(errors[:2]),
+            "fetchedAt": int(time.time() * 1000) if fallback_ip else 0,
+        }
 
     def _sample_io(self) -> None:
         now = time.monotonic()
@@ -139,6 +279,13 @@ class NetworkManager:
                 )
             except Exception:
                 interface = ""
+            ip_info = dict(self._ip_info)
+            if ip_info.get("ok"):
+                ip_status = "ok"
+            elif ip_info.get("fetchedAt"):
+                ip_status = "error"
+            else:
+                ip_status = "loading"
             return {
                 "ok": True,
                 "downloadMbps": _round(self._download_mbps),
@@ -146,6 +293,14 @@ class NetworkManager:
                 "pingMs": _round(last_ping),
                 "localIp": _local_ip(),
                 "interface": interface,
+                "publicIp": ip_info.get("ip", ""),
+                "isp": ip_info.get("isp", "Bilinmiyor"),
+                "ispRaw": ip_info.get("ispRaw", ""),
+                "asn": ip_info.get("asn", ""),
+                "city": ip_info.get("city", ""),
+                "country": ip_info.get("country", ""),
+                "ipStatus": ip_status,
+                "ipError": ip_info.get("error", ""),
                 "speedtest": self._public_state(),
                 "timestamp": int(time.time() * 1000),
             }
@@ -340,10 +495,17 @@ def get_speedtest_result() -> dict[str, Any]:
     return network_manager.get_speedtest_result()
 
 
+def refresh_public_ip_info() -> dict[str, Any]:
+    return network_manager.refresh_public_ip()
+
+
 __all__ = [
     "NetworkManager",
     "network_manager",
     "get_network_status",
     "start_speedtest",
     "get_speedtest_result",
+    "refresh_public_ip_info",
+    "normalize_isp",
+    "ISP_ALIASES",
 ]

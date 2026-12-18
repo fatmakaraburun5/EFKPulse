@@ -5,6 +5,7 @@ Gerçek ağ isteği yapılmaz; tüm ölçüm uçları taklit edilir.
 """
 from __future__ import annotations
 
+import json
 import socket
 import sys
 import unittest
@@ -17,7 +18,26 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from core import network as network_mod  # noqa: E402
-from core.network import NetworkManager, get_speedtest_result, start_speedtest  # noqa: E402
+from core.network import (  # noqa: E402
+    NetworkManager,
+    get_speedtest_result,
+    normalize_isp,
+    start_speedtest,
+)
+
+
+class FakeResponse:
+    def __init__(self, payload: dict) -> None:
+        self.payload = json.dumps(payload).encode("utf-8")
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_args):
+        return False
+
+    def read(self, _size: int = -1) -> bytes:
+        return self.payload
 
 
 def counters(sent: int, received: int) -> SimpleNamespace:
@@ -116,6 +136,80 @@ class NetworkManagerTests(unittest.TestCase):
         self.assertEqual(NetworkManager._summarize({}), "Ölçüm sonucu yok.")
         summary = NetworkManager._summarize({"downloadMbps": 10.0, "uploadMbps": 2.0, "pingMs": 18.0})
         self.assertEqual(summary, "İndirme 10.0 Mbps · Yükleme 2.0 Mbps · Ping 18 ms")
+
+
+class PublicIpTests(unittest.TestCase):
+    def test_normalize_isp_maps_turkish_providers(self) -> None:
+        cases = {
+            "AS47524 Turksat Uydu Haberlesme Kablo TV ve Isletme A.S.": "Turksat",
+            "TTNET": "Türk Telekom",
+            "Turk Net": "TurkNet",
+            "Turkcell Superonline": "Turkcell Superonline",
+            "Vodafone Turkey": "Vodafone",
+            "": "Bilinmiyor",
+            "AS99999 Example Network": "Example Network",
+        }
+        for raw, expected in cases.items():
+            self.assertEqual(normalize_isp(raw), expected, raw)
+
+    def test_fetch_ip_info_reads_ipinfo_payload(self) -> None:
+        manager = NetworkManager()
+        payload = {"ip": "1.2.3.4", "city": "Istanbul", "country": "TR",
+                   "org": "AS47524 Turksat Uydu Haberlesme A.S."}
+        with mock.patch.object(network_mod.urllib.request, "urlopen", return_value=FakeResponse(payload)):
+            info = manager._fetch_ip_info()
+        self.assertTrue(info["ok"])
+        self.assertEqual(info["ip"], "1.2.3.4")
+        self.assertEqual(info["isp"], "Turksat")
+        self.assertEqual(info["asn"], "47524")
+        self.assertEqual(info["country"], "Türkiye")
+        self.assertEqual(info["source"], network_mod.IP_INFO_ENDPOINTS[0])
+
+    def test_fetch_ip_info_falls_back_to_ipwho(self) -> None:
+        manager = NetworkManager()
+        payload = {"ip": "5.6.7.8", "success": True, "city": "Ankara", "country": "TR",
+                   "connection": {"asn": 1234, "org": "Turk Net"}}
+        responses = [RuntimeError("ilk sunucu kapalı"), FakeResponse(payload)]
+        with mock.patch.object(network_mod.urllib.request, "urlopen", side_effect=responses):
+            info = manager._fetch_ip_info()
+        self.assertTrue(info["ok"])
+        self.assertEqual(info["ip"], "5.6.7.8")
+        self.assertEqual(info["isp"], "TurkNet")
+        self.assertEqual(info["asn"], "1234")
+
+    def test_fetch_ip_info_failure_keeps_clear_message(self) -> None:
+        manager = NetworkManager()
+        with mock.patch.object(network_mod.urllib.request, "urlopen", side_effect=RuntimeError("bağlantı yok")):
+            info = manager._fetch_ip_info()
+        self.assertFalse(info["ok"])
+        self.assertEqual(info["isp"], "Bilinmiyor")
+        self.assertIn("bağlantı yok", info["error"])
+
+    def test_refresh_public_ip_stores_cache(self) -> None:
+        manager = NetworkManager()
+        payload = {"ip": "9.8.7.6", "city": "Izmir", "country": "TR", "org": "AS1111 Turk Telekom"}
+        with mock.patch.object(network_mod.urllib.request, "urlopen", return_value=FakeResponse(payload)):
+            info = manager.refresh_public_ip()
+        self.assertTrue(info["ok"])
+        self.assertEqual(manager._ip_info["ip"], "9.8.7.6")
+        self.assertEqual(manager._ip_info["isp"], "Türk Telekom")
+
+    def test_status_includes_public_ip_and_isp(self) -> None:
+        manager = NetworkManager()
+        manager._ip_info = {
+            "ok": True, "ip": "1.2.3.4", "isp": "Turksat", "ispRaw": "Turksat A.S.",
+            "asn": "47524", "city": "Istanbul", "country": "Türkiye",
+            "source": "https://ipinfo.io/json", "error": "", "fetchedAt": 123,
+        }
+        with mock.patch.object(manager, "_start_sampler"), \
+             mock.patch.object(manager, "_sample_io"), \
+             mock.patch.object(network_mod.psutil, "net_if_addrs", return_value={}), \
+             mock.patch.object(network_mod.psutil, "net_if_stats", return_value={}):
+            status = manager.get_status()
+        self.assertEqual(status["publicIp"], "1.2.3.4")
+        self.assertEqual(status["isp"], "Turksat")
+        self.assertEqual(status["asn"], "47524")
+        self.assertEqual(status["ipStatus"], "ok")
 
 
 class ModuleHelpersTests(unittest.TestCase):

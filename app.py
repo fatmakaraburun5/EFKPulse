@@ -100,9 +100,10 @@ from core.hardware import HardwareInfo, copy_text_to_clipboard, format_hardware_
 from core.logo import LogoResolver  # noqa: E402
 from core.maintenance import browser_cache_breakdown, flush_dns as _flush_dns, renew_network as _renew_network  # noqa: E402
 try:  # Ağ / Speedtest modülü yoksa uygulama diğer özelliklerle çalışmaya devam eder.
-    from core.network import network_manager  # noqa: E402
+    from core.network import network_manager, refresh_public_ip_info as _refresh_public_ip_info  # noqa: E402
 except Exception:  # pragma: no cover
     network_manager = None  # type: ignore[assignment]
+    _refresh_public_ip_info = None  # type: ignore[assignment]
 from core.monitor import SystemMonitor  # noqa: E402
 from core.notify import send_desktop_notification  # noqa: E402
 from core.processes import ProcessManager  # noqa: E402
@@ -162,6 +163,7 @@ API_METHODS = {
     "get_network_status",
     "start_speedtest",
     "get_speedtest_result",
+    "refresh_public_ip_info",
 }
 
 
@@ -622,6 +624,16 @@ class EFKPulseApi:
             return self.network.get_speedtest_result()
         except Exception as exc:
             return self._error(exc, "Speedtest durumu okunamadı")
+
+    def refresh_public_ip_info(self) -> dict[str, Any]:
+        """Çıkış IP'sini ve internet sağlayıcısını yeniden sorgular."""
+        if _refresh_public_ip_info is None or self.network is None:
+            return {"ok": False, "error": "Ağ ölçüm modülü yüklenemedi.", "ip": "", "isp": "Bilinmiyor"}
+        try:
+            info = _refresh_public_ip_info()
+            return {"ok": bool(info.get("ok")), **info}
+        except Exception as exc:
+            return self._error(exc, "Çıkış IP bilgisi alınamadı")
 
     def get_branding(self) -> dict[str, Any]:
         try:
