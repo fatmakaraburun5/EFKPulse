@@ -208,7 +208,10 @@
     set_overlay_visible: ['visible', 'topmost'],
     set_overlay_topmost: ['topmost'],
     hide_overlay: [],
-    get_overlay_snapshot: []
+    get_overlay_snapshot: [],
+    get_network_status: [],
+    start_speedtest: [],
+    get_speedtest_result: []
   };
 
   const Bridge = {

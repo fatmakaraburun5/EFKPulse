@@ -39,6 +39,7 @@
     processes: { title: 'Süreçler', subtitle: 'Uygulamaları gruplayarak izle; son kullanımına göre güvenle sonlandır.' },
     tabs: { title: 'Tarayıcı & Sekme Kontrolü', subtitle: 'Açık tarayıcı sekmelerini ve uygulamaları gör; tek tek veya toplu güvenle kapat.' },
     benchmark: { title: 'Total Benchmark', subtitle: 'CPU, RAM, disk, ağ ve ping performansını tek tıkla ölç; skorunu önceki testlerle karşılaştır.' },
+    'ag-speedtest': { title: 'Ağ / Speedtest', subtitle: 'İndirme, yükleme ve ping ölçümü ile anlık ağ durumu.' },
     cleaner: { title: 'Akıllı Temizlik', subtitle: 'Önbellek, geçici dosyalar, Geri Dönüşüm Kutusu ve DNS’i güvenle temizle.' },
     startup: { title: 'Başlangıç', subtitle: 'Windows açılışını hızlandırmak için otomatik başlayan uygulamaları düzenle.' },
     hardware: { title: 'Donanım', subtitle: 'İşlemci, bellek, depolama, ekran kartı, sensörler ve ağ bileşenleri.' },
@@ -617,6 +618,7 @@
       else if (State.page === 'overview') { await loadProcesses(true, false); await loadMaintenance(false); await loadRecommendations(true, false); }
       else if (State.page === 'tabs') { if (window.EFK.tabControl) await window.EFK.tabControl.refresh(true); }
       else if (State.page === 'benchmark') { if (window.EFK.benchmarkPage) await window.EFK.benchmarkPage.refresh(true); }
+      else if (State.page === 'ag-speedtest') { if (window.EFK.speedtestPage) await window.EFK.speedtestPage.refresh(true); }
       else if (State.page === 'settings') renderSettingsPage();
       toast('Veriler yenilendi.', { type: 'info', duration: 1700 });
     } catch (err) {
@@ -3216,6 +3218,9 @@
     } else if (page === 'hardware') {
       if (State.hardware) renderHardwarePage();
       else { renderHardwarePage(); loadHardware(false); }
+    } else if (page === 'ag-speedtest') {
+      if (window.EFK.speedtestPage) window.EFK.speedtestPage.open();
+      else toast('Speedtest arayüzü yüklenemedi.', { type: 'error' });
     } else if (page === 'settings') {
       renderSettingsPage();
     }

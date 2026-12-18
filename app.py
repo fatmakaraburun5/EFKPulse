@@ -99,6 +99,10 @@ from core.cleaner import SafeCleaner  # noqa: E402
 from core.hardware import HardwareInfo, copy_text_to_clipboard, format_hardware_report  # noqa: E402
 from core.logo import LogoResolver  # noqa: E402
 from core.maintenance import browser_cache_breakdown, flush_dns as _flush_dns, renew_network as _renew_network  # noqa: E402
+try:  # Ağ / Speedtest modülü yoksa uygulama diğer özelliklerle çalışmaya devam eder.
+    from core.network import network_manager  # noqa: E402
+except Exception:  # pragma: no cover
+    network_manager = None  # type: ignore[assignment]
 from core.monitor import SystemMonitor  # noqa: E402
 from core.notify import send_desktop_notification  # noqa: E402
 from core.processes import ProcessManager  # noqa: E402
@@ -155,6 +159,9 @@ API_METHODS = {
     "quit_app",
     "restart_as_admin",
     "ping",
+    "get_network_status",
+    "start_speedtest",
+    "get_speedtest_result",
 }
 
 
@@ -171,6 +178,7 @@ class EFKPulseApi:
         extra_logo_roots = [USER_ROOT] if USER_ROOT != RESOURCE_ROOT else None
         self.logo = LogoResolver(RESOURCE_ROOT, extra_roots=extra_logo_roots, data_dir=DATA_DIR)
         self.settings = SettingsStore(DATA_DIR)
+        self.network = network_manager
         self.recommender = RecommendationEngine(self.cleaner, settings_store=self.settings, startup_manager=self.startup)
         try:
             self.browser_tabs = BrowserTabService(cache_ttl=1.5)
@@ -586,6 +594,34 @@ class EFKPulseApi:
     # --------------------------------------------------------------- genel API
     def ping(self) -> dict[str, Any]:
         return {"ok": True, "ts": int(time.time() * 1000), "app": APP_NAME, "version": VERSION}
+
+    # --------------------------------------------------------------- ağ / speedtest
+    def get_network_status(self) -> dict[str, Any]:
+        """Anlık indirme/yükleme hızı ve son ölçüm ping'i."""
+        if self.network is None:
+            return {"ok": False, "error": "Ağ ölçüm modülü yüklenemedi.", "downloadMbps": None, "uploadMbps": None, "pingMs": None}
+        try:
+            return self.network.get_status()
+        except Exception as exc:
+            return self._error(exc, "Ağ durumu okunamadı")
+
+    def start_speedtest(self) -> dict[str, Any]:
+        """İndirme / yükleme / ping ölçümünü arka planda başlatır."""
+        if self.network is None:
+            return {"ok": False, "error": "Ağ ölçüm modülü yüklenemedi."}
+        try:
+            return self.network.start_speedtest()
+        except Exception as exc:
+            return self._error(exc, "Speedtest başlatılamadı")
+
+    def get_speedtest_result(self) -> dict[str, Any]:
+        """Ölçüm durumunu ve sonucunu döndürür (UI polling için)."""
+        if self.network is None:
+            return {"ok": False, "error": "Ağ ölçüm modülü yüklenemedi.", "running": False, "status": "error", "message": "Ağ ölçüm modülü yüklenemedi."}
+        try:
+            return self.network.get_speedtest_result()
+        except Exception as exc:
+            return self._error(exc, "Speedtest durumu okunamadı")
 
     def get_branding(self) -> dict[str, Any]:
         try:
